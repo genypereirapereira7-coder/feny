@@ -99,6 +99,21 @@ def _emitir_no_mercadopago(charge) -> dict:
     return mercadopago_adapter.create_charge_preference(charge)
 
 
+def _link_e_do_pix(charge) -> bool:
+    """O link guardado leva direto ao QR do Pix?
+
+    O link do Pix aponta pro pagamento (`/payments/<id>/ticket`); o do
+    checkout aponta pro fluxo de revisão (`/checkout/v1/redirect`). Olhar a
+    forma da URL não é elegante, mas é o único sinal que fica guardado — e o
+    preço de errar é só reemitir uma vez a mais.
+
+    Não dá pra usar a presença do copia-e-cola como sinal: houve uma fase em
+    que a emissão guardava o código **e** o link do checkout no mesmo
+    registro, então "tem código" não significa "o link é do Pix".
+    """
+    return "/payments/" in (charge.payment_link or "")
+
+
 def send_charge_whatsapp(charge):
     """Dispara a cobrança no WhatsApp do cliente pela Evolution. Monta a
     mensagem com o valor e, se já houver, o copia-e-cola/link do Mercado Pago.
@@ -116,7 +131,7 @@ def send_charge_whatsapp(charge):
     # ficou com link de checkout enquanto o cliente paga por Pix veio de uma
     # emissão anterior e mandaria o caminho longo de novo. Sem esta checagem,
     # o link errado se perpetua — cada reenvio repete o que já não funcionava.
-    link_nao_combina = charge.payment_method == PaymentMethod.PIX and not charge.pix_copy_paste
+    link_nao_combina = charge.payment_method == PaymentMethod.PIX and not _link_e_do_pix(charge)
     if charge.status == ChargeStatus.PENDING and (not charge.payment_link or link_nao_combina):
         try:
             emissao = _emitir_no_mercadopago(charge)
