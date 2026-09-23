@@ -35,6 +35,19 @@ export function CustomersPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [modalAberto, setModalAberto] = useState(false)
+  const queryClientLista = useQueryClient()
+  const toastLista = useToast()
+
+  // Excluir direto da lista: é o caminho pra limpar vários clientes sem
+  // abrir a ficha de cada um. O backend recusa quem tem cobrança ligada.
+  const excluir = useMutation({
+    mutationFn: (id: string) => api.delete(`/customers/${id}/`),
+    onSuccess: () => {
+      queryClientLista.invalidateQueries({ queryKey: ["customers"] })
+      toastLista.success("Cliente excluído.")
+    },
+    onError: (e) => toastLista.error(extrairMensagemErro(e, "Não foi possível excluir o cliente.")),
+  })
   const [busca, setBusca] = useState("")
   const [ordenacao, setOrdenacao] = useState("legal_name")
 
@@ -93,6 +106,7 @@ export function CustomersPage() {
                   <Th className="cursor-pointer hover:text-slate-200" onClick={() => alternarOrdenacao("created_at")}>
                     Criado em <IconeOrdenacao ordenacao={ordenacao} campo="created_at" />
                   </Th>
+                  <Th>Ações</Th>
                 </tr>
               </thead>
               <tbody>
@@ -111,6 +125,20 @@ export function CustomersPage() {
                     </Td>
                     <Td className="text-xs text-slate-500">
                       {new Date(cliente.created_at).toLocaleDateString("pt-BR")}
+                    </Td>
+                    <Td>
+                      <Button
+                        variant="ghost"
+                        disabled={excluir.isPending}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (window.confirm(`Excluir o cliente "${cliente.legal_name}"? Isso não tem volta.`)) {
+                            excluir.mutate(cliente.id)
+                          }
+                        }}
+                      >
+                        Excluir
+                      </Button>
                     </Td>
                   </Tr>
                 ))}
