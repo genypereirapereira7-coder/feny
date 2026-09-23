@@ -74,11 +74,27 @@ def create_customer_fixed_charges(customer, total, *, payment_method=None):
 
 
 def _emitir_no_mercadopago(charge) -> dict:
-    """Pix quando a forma de pagamento é Pix (devolve o copia-e-cola), senão a
-    preferência de checkout (devolve link). Uma porta só pra os dois caminhos."""
+    """Emite a cobrança como **link de pagamento** do Mercado Pago.
+
+    O link é melhor do que o copia-e-cola no WhatsApp por dois motivos: o
+    cliente toca e paga, em vez de copiar um código de 150 caracteres; e na
+    página ele escolhe Pix, cartão ou boleto, então uma cobrança só atende
+    quem prefere cada meio.
+
+    O copia-e-cola continua sendo gerado quando a forma de pagamento é Pix —
+    fica guardado na cobrança e aparece no botão "copiar Pix" da tela, pra
+    quando alguém pedir o código direto.
+    """
+    emissao = mercadopago_adapter.create_charge_preference(charge)
     if charge.payment_method == PaymentMethod.PIX:
-        return mercadopago_adapter.create_charge_pix(charge)
-    return mercadopago_adapter.create_charge_preference(charge)
+        try:
+            pix = mercadopago_adapter.create_charge_pix(charge)
+        except MercadoPagoError:
+            # O link já saiu; ficar sem o código não é motivo pra falhar a
+            # emissão inteira.
+            return emissao
+        emissao["pix_copy_paste"] = pix.get("pix_copy_paste", "")
+    return emissao
 
 
 def send_charge_whatsapp(charge):
@@ -153,25 +169,38 @@ def montar_mensagem_da_cobranca(charge) -> str:
         )
         fecho = "Confirmado o pagamento, fa\u00e7o a entrega completa e a passagem de acesso."
     elif charge.charge_type == ChargeType.RECURRING:
+        from apps.finance.models.recurring import RecurrenceType
+
         assinatura = charge.recurring_subscription
-        tipo = ""
-        if assinatura is not None:
-            tipo = assinatura.get_recurrence_type_display().lower()
         referencia = f"{_MESES[charge.due_date.month - 1]}/{charge.due_date.year}"
-        servico = f"da *{tipo}*" if tipo else "do seu servi\u00e7o"
+        # Artigo escolhido pelo tipo, pra n\u00e3o sair "mensalidade da site".
+        servico = "do seu servi\u00e7o"
+        if assinatura is not None:
+            servico = (
+                "da *manuten\u00e7\u00e3o*"
+                if assinatura.recurrence_type == RecurrenceType.MAINTENANCE
+                else "do seu *site/sistema*"
+            )
         motivo = f"Segue a mensalidade {servico}, referente a {referencia}."
         fecho = "Obrigado por seguir com a gente!"
     else:
         motivo = f"Segue a cobran\u00e7a de *{charge.get_charge_type_display().lower()}*{de_projeto}."
         fecho = "Qualquer d\u00favida, \u00e9 s\u00f3 chamar."
 
-    if charge.pix_copy_paste:
+    # O link vem primeiro: o cliente toca e paga, e na p\u00e1gina escolhe Pix,
+    # cart\u00e3o ou boleto. Mandar o copia-e-cola de 150 caracteres no corpo da
+    # mensagem obriga a pessoa a selecionar o texto certo no celular.
+    if charge.payment_link:
+        pagamento = (
+            "\U0001F517 *Para pagar, \u00e9 s\u00f3 tocar no link abaixo:*\n"
+            f"{charge.payment_link}\n\n"
+            "Na p\u00e1gina voc\u00ea escolhe Pix, cart\u00e3o ou boleto."
+        )
+    elif charge.pix_copy_paste:
         pagamento = (
             "\U0001F4CB *Pix copia e cola* \u2014 \u00e9 s\u00f3 copiar o c\u00f3digo abaixo e colar no seu banco:\n\n"
             f"{charge.pix_copy_paste}"
         )
-    elif charge.payment_link:
-        pagamento = f"\U0001F517 *Link para pagamento:*\n{charge.payment_link}"
     else:
         # Sem Mercado Pago configurado n\u00e3o h\u00e1 c\u00f3digo nenhum. Dizer isso \u00e9 melhor
         # do que terminar a mensagem no vazio e o cliente ficar sem saber como pagar.
