@@ -2,7 +2,8 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.core.choices import PaymentMethod
-from apps.customers.models import Customer, CustomerContact, CustomerKind
+from apps.customers.models import BillingType, Customer, CustomerContact, CustomerKind
+from apps.finance.models import SubscriptionStatus
 from apps.users.models import Role, User
 
 
@@ -169,3 +170,89 @@ class CustomerSearchAndOrderingTests(APITestCase):
         resposta = self.client.get("/api/v1/customers/?ordering=-legal_name")
         nomes = [c["legal_name"] for c in resposta.data["results"]]
         self.assertEqual(nomes, sorted(nomes, reverse=True))
+
+
+class CustomerUpdateTests(APITestCase):
+    """A edição é onde o cadastro erra de verdade: criar é uma tela só, mas
+    editar mexe em coisa que já está rodando — assinatura ativa, cobrança
+    agendada. Errar aqui cobra quem não devia ser cobrado."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(username="admin1", password="senha-forte-123", role=Role.ADMIN)
+        self.client.force_authenticate(self.admin)
+        self.cliente = Customer.objects.create(
+            kind=CustomerKind.INDIVIDUAL, legal_name="Fulano", document="11144477735",
+            phone="69992264398", created_by=self.admin, billing_type=BillingType.FIXED,
+        )
+
+    def _assinatura(self):
+        return self.cliente.subscriptions.order_by("-created_at").first()
+
+    def test_virar_recorrente_sem_valor_devolve_400_nao_500(self):
+        resposta = self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/", {"billing_type": BillingType.RECURRING}, format="json"
+        )
+
+        self.assertEqual(resposta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("recurring_amount", resposta.data)
+        self.assertFalse(self.cliente.subscriptions.exists())
+
+    def test_editar_recorrente_pausado_nao_cria_segunda_assinatura(self):
+        self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/",
+            {"billing_type": BillingType.RECURRING, "recurring_amount": "250.00",
+             "recurring_due_date": "2026-10-10"},
+            format="json",
+        )
+        assinatura = self._assinatura()
+        assinatura.status = SubscriptionStatus.PAUSED
+        assinatura.save(update_fields=["status"])
+
+        self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/", {"recurring_amount": "300.00"}, format="json"
+        )
+
+        self.assertEqual(self.cliente.subscriptions.count(), 1)
+        assinatura.refresh_from_db()
+        self.assertEqual(str(assinatura.amount), "300.00")
+        # Mexer no valor não pode religar a cobrança de quem foi desativado.
+        self.assertEqual(assinatura.status, SubscriptionStatus.PAUSED)
+
+    def test_voltar_para_fixo_cancela_a_assinatura(self):
+        self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/",
+            {"billing_type": BillingType.RECURRING, "recurring_amount": "250.00",
+             "recurring_due_date": "2026-10-10"},
+            format="json",
+        )
+
+        self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/", {"billing_type": BillingType.FIXED}, format="json"
+        )
+
+        assinatura = self._assinatura()
+        self.assertEqual(assinatura.status, SubscriptionStatus.CANCELLED)
+
+    def test_editar_telefone_de_recorrente_nao_exige_reenviar_valor(self):
+        self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/",
+            {"billing_type": BillingType.RECURRING, "recurring_amount": "250.00",
+             "recurring_due_date": "2026-10-10"},
+            format="json",
+        )
+
+        resposta = self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/", {"phone": "69992264399"}, format="json"
+        )
+
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+        self.assertEqual(str(self._assinatura().amount), "250.00")
+
+    def test_cpf_continua_travado_na_edicao(self):
+        resposta = self.client.patch(
+            f"/api/v1/customers/{self.cliente.id}/", {"document": "52998224725"}, format="json"
+        )
+
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+        self.cliente.refresh_from_db()
+        self.assertEqual(self.cliente.document, "11144477735")

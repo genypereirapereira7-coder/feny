@@ -89,6 +89,10 @@ class CustomerSerializer(serializers.ModelSerializer):
         if self.instance is not None:
             attrs.pop("document", None)
             attrs.pop("kind", None)
+            # A recorrência também é validada aqui: transformar um cliente fixo
+            # em recorrente pela edição precisa de valor e vencimento igual ao
+            # cadastro. Sem isso a assinatura nascia sem valor e estourava 500.
+            self._validar_recorrencia(attrs)
             return attrs
 
         kind = attrs.get("kind")
@@ -125,7 +129,7 @@ class CustomerSerializer(serializers.ModelSerializer):
             return
         ja_tem = (
             self.instance is not None
-            and self.instance.subscriptions.filter(status=SubscriptionStatus.ACTIVE).exists()
+            and self.instance.subscriptions.exclude(status=SubscriptionStatus.CANCELLED).exists()
         )
         falta_valor = attrs.get("recurring_amount") is None and not ja_tem
         falta_data = attrs.get("recurring_due_date") is None and not ja_tem
@@ -137,15 +141,37 @@ class CustomerSerializer(serializers.ModelSerializer):
         if erros:
             raise serializers.ValidationError(erros)
 
+    def _assinatura_viva(self, customer):
+        """A assinatura que ainda conta pro cliente: ativa **ou pausada**.
+
+        Pausada é "cobrança desativada", não "não existe" — é o mesmo critério
+        que `get_recurring` usa pra mostrar na tela. Olhar só pra ACTIVE fazia
+        a edição de um cliente desativado criar uma segunda assinatura e
+        religar a cobrança sem ninguém pedir.
+        """
+        return (
+            customer.subscriptions.exclude(status=SubscriptionStatus.CANCELLED)
+            .order_by("-created_at")
+            .first()
+        )
+
     def _sync_assinatura(self, customer, recorrencia):
-        """Cria/atualiza a assinatura ativa do cliente recorrente — é ela que a
+        """Cria/atualiza a assinatura do cliente recorrente — é ela que a
         `generate_recurring_charges` usa pra gerar a cobrança no vencimento."""
         if customer.billing_type != BillingType.RECURRING:
+            # Deixou de ser recorrente: a assinatura precisa parar junto. Sem
+            # isso o cliente virava "Fixo" na tela e continuava sendo cobrado
+            # todo mês pela assinatura esquecida rodando por trás.
+            viva = self._assinatura_viva(customer)
+            if viva is not None:
+                from apps.finance.services import cancel_subscription
+
+                cancel_subscription(viva, getattr(self.context.get("request"), "user", None))
             return
         valor = recorrencia.get("recurring_amount")
         vencimento = recorrencia.get("recurring_due_date")
         tipo = recorrencia.get("recurrence_type")
-        sub = customer.subscriptions.filter(status=SubscriptionStatus.ACTIVE).order_by("-created_at").first()
+        sub = self._assinatura_viva(customer)
         if sub is None:
             # Sempre pelo serviço, nunca `objects.create()` direto: é ele que
             # fixa `next_billing_date` num lugar só e registra a criação.

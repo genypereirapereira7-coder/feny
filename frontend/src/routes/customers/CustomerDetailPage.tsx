@@ -208,6 +208,15 @@ function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: 
             <option value="RECURRING">Recorrente — paga mensalmente</option>
           </Select>
         </Field>
+        {/* Sair de recorrente encerra a mensalidade de vez. Avisar antes de
+            salvar, porque depois de cancelada não dá pra reativar — só criar
+            outra. */}
+        {cliente.billing_type === "RECURRING" && billingType === "FIXED" && cliente.recurring && (
+          <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
+            Ao salvar, a mensalidade deste cliente será <strong>encerrada</strong> e ele deixa de ser cobrado
+            todo mês. Se a ideia é só dar uma pausa, use <strong>Desativar cobrança</strong> em vez disso.
+          </p>
+        )}
         {billingType === "RECURRING" && (
           <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/40 p-4">
             <Field label="Valor da mensalidade (R$)">
