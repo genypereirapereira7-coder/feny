@@ -105,19 +105,87 @@ def send_charge_whatsapp(charge):
             charge.pix_copy_paste = emissao.get("pix_copy_paste", "")
             charge.save(update_fields=["external_id", "payment_link", "pix_copy_paste", "updated_at"])
 
-    valor = f"R$ {charge.amount:.2f}".replace(".", ",")
-    if charge.pix_copy_paste:
-        linha_pgto = f"\n\nPix copia e cola:\n{charge.pix_copy_paste}"
-    elif charge.payment_link:
-        linha_pgto = f"\n\nPara pagar:\n{charge.payment_link}"
-    else:
-        linha_pgto = ""
-    texto = (
-        f"Ol\u00e1, {charge.customer.legal_name}! Segue a cobran\u00e7a do seu "
-        f"{charge.get_charge_type_display()} no valor de {valor}.{linha_pgto}"
-    )
-    whatsapp_client.send_text(numero, texto)
+    whatsapp_client.send_text(numero, montar_mensagem_da_cobranca(charge))
     return charge
+
+
+_MESES = (
+    "janeiro", "fevereiro", "mar\u00e7o", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+)
+
+
+def _descricao_do_projeto(customer) -> str:
+    """O que o cliente contratou, em texto curto \u2014 pra mensagem dizer do que \u00e9
+    a cobran\u00e7a em vez de s\u00f3 "sinal". Prefere a descri\u00e7\u00e3o escrita \u00e0 m\u00e3o; se n\u00e3o
+    houver, usa o tipo de projeto."""
+    if customer.project_notes.strip():
+        return customer.project_notes.strip()
+    if customer.project_type:
+        return customer.get_project_type_display().lower()
+    return ""
+
+
+def montar_mensagem_da_cobranca(charge) -> str:
+    """Monta o texto que o cliente recebe no WhatsApp.
+
+    A mensagem antiga dizia s\u00f3 "segue a cobran\u00e7a do seu Sinal (30%)" \u2014 quem
+    recebe n\u00e3o sabe de que projeto \u00e9, at\u00e9 quando pagar, nem por que est\u00e1 sendo
+    cobrado. Aqui cada tipo de cobran\u00e7a explica o pr\u00f3prio motivo, e o valor e o
+    vencimento ficam destacados.
+    """
+    nome = charge.customer.legal_name
+    valor = f"R$ {charge.amount:.2f}".replace(".", ",")
+    vencimento = charge.due_date.strftime("%d/%m/%Y")
+    projeto = _descricao_do_projeto(charge.customer)
+    de_projeto = f" do seu projeto de *{projeto}*" if projeto else " do seu projeto"
+
+    if charge.charge_type == ChargeType.INITIAL:
+        motivo = (
+            f"Segue a cobran\u00e7a do *sinal (30%)*{de_projeto} \u2014 \u00e9 ela que "
+            f"libera o in\u00edcio do desenvolvimento."
+        )
+        fecho = "Assim que o pagamento for confirmado, j\u00e1 come\u00e7amos a trabalhar."
+    elif charge.charge_type == ChargeType.FINAL:
+        motivo = (
+            f"Chegamos na etapa final{de_projeto}! Segue a cobran\u00e7a do "
+            f"*saldo (70%)*, referente \u00e0 entrega."
+        )
+        fecho = "Confirmado o pagamento, fa\u00e7o a entrega completa e a passagem de acesso."
+    elif charge.charge_type == ChargeType.RECURRING:
+        assinatura = charge.recurring_subscription
+        tipo = ""
+        if assinatura is not None:
+            tipo = assinatura.get_recurrence_type_display().lower()
+        referencia = f"{_MESES[charge.due_date.month - 1]}/{charge.due_date.year}"
+        servico = f"da *{tipo}*" if tipo else "do seu servi\u00e7o"
+        motivo = f"Segue a mensalidade {servico}, referente a {referencia}."
+        fecho = "Obrigado por seguir com a gente!"
+    else:
+        motivo = f"Segue a cobran\u00e7a de *{charge.get_charge_type_display().lower()}*{de_projeto}."
+        fecho = "Qualquer d\u00favida, \u00e9 s\u00f3 chamar."
+
+    if charge.pix_copy_paste:
+        pagamento = (
+            "\U0001F4CB *Pix copia e cola* \u2014 \u00e9 s\u00f3 copiar o c\u00f3digo abaixo e colar no seu banco:\n\n"
+            f"{charge.pix_copy_paste}"
+        )
+    elif charge.payment_link:
+        pagamento = f"\U0001F517 *Link para pagamento:*\n{charge.payment_link}"
+    else:
+        # Sem Mercado Pago configurado n\u00e3o h\u00e1 c\u00f3digo nenhum. Dizer isso \u00e9 melhor
+        # do que terminar a mensagem no vazio e o cliente ficar sem saber como pagar.
+        pagamento = "Em seguida te envio os dados para pagamento."
+
+    return (
+        f"Ol\u00e1, {nome}! \U0001F44B\n"
+        f"Aqui \u00e9 a *Feny*.\n\n"
+        f"{motivo}\n\n"
+        f"\U0001F4B0 *Valor:* {valor}\n"
+        f"\U0001F4C5 *Vencimento:* {vencimento}\n\n"
+        f"{pagamento}\n\n"
+        f"{fecho} Qualquer d\u00favida, \u00e9 s\u00f3 responder por aqui."
+    )
 
 
 def create_initial_charge(project: Project, actor, *, due_date=None, payment_method=None) -> Charge:
