@@ -43,7 +43,13 @@ class Project(BaseModel):
     """
 
     customer = models.ForeignKey("customers.Customer", related_name="projects", on_delete=models.PROTECT)
-    quotation = models.OneToOneField("quotations.Quotation", related_name="project", on_delete=models.PROTECT)
+    # Opcional: o projeto passou a nascer direto do cliente (o fluxo de
+    # orçamento saiu do sistema). Continua aceitando orçamento pra não
+    # invalidar os projetos que nasceram do caminho antigo.
+    quotation = models.OneToOneField(
+        "quotations.Quotation", related_name="project", on_delete=models.PROTECT,
+        null=True, blank=True,
+    )
     name = models.CharField(max_length=200)
     project_type = models.CharField(max_length=20, choices=ProjectType.choices)
     description = models.TextField(blank=True)

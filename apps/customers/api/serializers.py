@@ -177,12 +177,40 @@ class CustomerSerializer(serializers.ModelSerializer):
 
         create_customer_fixed_charges(customer, total)
 
+    def _sync_projeto(self, customer, valor):
+        """Cliente com projeto definido vira um Projeto de verdade, pra aparecer
+        na aba Projetos com status e histórico — antes o projeto ficava só como
+        texto no cadastro e não existia em lugar nenhum.
+
+        Só cria quando já há um valor: `Project.amount` é obrigatório. Sem
+        valor, o projeto nasce depois, quando o valor for definido na edição.
+        Um projeto por cliente — reabrir o cadastro não duplica.
+        """
+        if not customer.project_type or valor is None:
+            return
+        from apps.projects.models import Project
+
+        if Project.objects.filter(customer=customer).exists():
+            return
+
+        ator = getattr(self.context.get("request"), "user", None) or customer.created_by
+        nome = customer.project_notes.strip() or customer.get_project_type_display()
+        Project.objects.create(
+            customer=customer,
+            name=nome[:200],
+            project_type=customer.project_type,
+            description=customer.project_notes,
+            responsible=ator,
+            amount=valor,
+        )
+
     def create(self, validated_data):
         recorrencia = self._extrair_recorrencia(validated_data)
         total_fixo = validated_data.pop("fixed_total_amount", None)
         customer = super().create(validated_data)
         self._sync_assinatura(customer, recorrencia)
         self._sync_cobrancas_fixas(customer, total_fixo)
+        self._sync_projeto(customer, total_fixo or recorrencia.get("recurring_amount"))
         return customer
 
     def update(self, instance, validated_data):
@@ -191,4 +219,5 @@ class CustomerSerializer(serializers.ModelSerializer):
         customer = super().update(instance, validated_data)
         self._sync_assinatura(customer, recorrencia)
         self._sync_cobrancas_fixas(customer, total_fixo)
+        self._sync_projeto(customer, total_fixo or recorrencia.get("recurring_amount"))
         return customer
