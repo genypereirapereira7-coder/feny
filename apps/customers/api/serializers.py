@@ -44,11 +44,18 @@ class CustomerSerializer(serializers.ModelSerializer):
     def get_recurring(self, obj):
         """Resumo da assinatura ativa, pro frontend mostrar e pré-preencher a
         edição. `None` quando o cliente não é recorrente."""
-        sub = obj.subscriptions.filter(status=SubscriptionStatus.ACTIVE).order_by("-created_at").first()
+        # Inclui a pausada de propósito: "cobrança desativada" continua sendo
+        # uma recorrência do cliente — some só quando é cancelada.
+        sub = (
+            obj.subscriptions.exclude(status=SubscriptionStatus.CANCELLED)
+            .order_by("-created_at")
+            .first()
+        )
         if not sub:
             return None
         return {
             "id": str(sub.id),
+            "status": sub.status,
             "amount": str(sub.amount),
             "next_billing_date": sub.next_billing_date.isoformat(),
             "recurrence_type": sub.recurrence_type,

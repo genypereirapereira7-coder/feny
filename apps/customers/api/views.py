@@ -1,5 +1,7 @@
+from django.db.models import ProtectedError
 from rest_framework import filters, viewsets
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from apps.customers.api.serializers import CustomerContactSerializer, CustomerSerializer
 from apps.customers.models import Customer, CustomerContact
@@ -19,6 +21,23 @@ class CustomerViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        """Apagar cliente com cobrança/projeto ligado estoura `ProtectedError`
+        lá no banco e viraria um 500 sem explicação. Aqui vira um 400 que diz
+        o que fazer — desativar a cobrança, que é quase sempre a intenção."""
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {
+                    "detail": (
+                        "Este cliente tem cobranças ou projetos ligados a ele e não pode ser apagado. "
+                        "Desative a cobrança dele em vez de apagar."
+                    )
+                },
+                status=400,
+            )
 
 
 class CustomerContactViewSet(viewsets.ModelViewSet):

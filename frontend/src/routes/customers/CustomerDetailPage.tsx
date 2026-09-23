@@ -35,6 +35,20 @@ export function CustomerDetailPage() {
   const navigate = useNavigate()
   const [aba, setAba] = useState<Aba>("resumo")
   const [editando, setEditando] = useState(false)
+  const queryClient = useQueryClient()
+  const toast = useToast()
+
+  // Apagar é definitivo: só sai daqui com confirmação, e o backend ainda
+  // recusa se houver cobrança/projeto ligado (aí a saída é desativar).
+  const apagar = useMutation({
+    mutationFn: () => api.delete(`/customers/${id}/`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customers"] })
+      toast.success("Cliente apagado.")
+      navigate(`${PAINEL}/clientes`)
+    },
+    onError: (e) => toast.error(extrairMensagemErro(e, "Não foi possível apagar o cliente.")),
+  })
 
   const { data: cliente, isLoading, isError } = useQuery({
     queryKey: ["customer", id],
@@ -76,6 +90,15 @@ export function CustomerDetailPage() {
           </span>
           <Button variant="secondary" onClick={() => setEditando(true)}>
             Editar
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={apagar.isPending}
+            onClick={() => {
+              if (window.confirm(`Apagar o cliente "${cliente.legal_name}"? Isso não tem volta.`)) apagar.mutate()
+            }}
+          >
+            {apagar.isPending ? "Apagando…" : "Apagar"}
           </Button>
         </div>
       </div>
@@ -483,6 +506,17 @@ function PainelCobranca({ cliente, temCobrancas }: { cliente: Customer; temCobra
     onError: (e) => toast.error(extrairMensagemErro(e, "Não foi possível cobrar agora.")),
   })
 
+  const alternar = useMutation({
+    mutationFn: (rota: "pause" | "resume") =>
+      api.post(`/finance/subscriptions/${cliente.recurring?.id}/${rota}/`),
+    onSuccess: (_d, rota) => {
+      queryClient.invalidateQueries({ queryKey: ["customer", cliente.id] })
+      queryClient.invalidateQueries({ queryKey: ["subscriptions"] })
+      toast.success(rota === "pause" ? "Cobrança desativada." : "Cobrança reativada.")
+    },
+    onError: (e) => toast.error(extrairMensagemErro(e, "Não foi possível mudar a cobrança.")),
+  })
+
   if (cliente.billing_type === "RECURRING") {
     if (!cliente.recurring) {
       return (
@@ -493,6 +527,7 @@ function PainelCobranca({ cliente, temCobrancas }: { cliente: Customer; temCobra
         </Card>
       )
     }
+    const pausada = cliente.recurring.status === "PAUSED"
     return (
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -500,12 +535,25 @@ function PainelCobranca({ cliente, temCobrancas }: { cliente: Customer; temCobra
             Mensalidade de <strong className="text-slate-100">{formatBRL(cliente.recurring.amount)}</strong> ·
             próximo vencimento <strong className="text-slate-100">{cliente.recurring.next_billing_date}</strong>
             <div className="mt-1 text-xs text-slate-500">
-              A cobrança sai sozinha no vencimento. Use o botão pra cobrar antes ou depois.
+              {pausada
+                ? "Cobrança desativada — não sai nada no vencimento até reativar."
+                : "A cobrança sai sozinha no vencimento. Use o botão pra cobrar antes ou depois."}
             </div>
           </div>
-          <Button disabled={cobrarAgora.isPending} onClick={() => cobrarAgora.mutate()}>
-            {cobrarAgora.isPending ? "Cobrando…" : "Cobrar agora no WhatsApp"}
-          </Button>
+          <div className="flex gap-2">
+            {!pausada && (
+              <Button disabled={cobrarAgora.isPending} onClick={() => cobrarAgora.mutate()}>
+                {cobrarAgora.isPending ? "Cobrando…" : "Cobrar agora no WhatsApp"}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              disabled={alternar.isPending}
+              onClick={() => alternar.mutate(pausada ? "resume" : "pause")}
+            >
+              {pausada ? "Reativar cobrança" : "Desativar cobrança"}
+            </Button>
+          </div>
         </div>
       </Card>
     )

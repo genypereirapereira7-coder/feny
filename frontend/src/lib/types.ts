@@ -79,7 +79,7 @@ export interface Customer {
   billing_type: BillingType
   project_type: ProjectType | ""
   project_notes: string
-  recurring: { id: string; amount: string; next_billing_date: string; recurrence_type: RecurrenceType } | null
+  recurring: { id: string; status: SubscriptionStatus; amount: string; next_billing_date: string; recurrence_type: RecurrenceType } | null
   created_by: string
   contacts: CustomerContact[]
   created_at: string
