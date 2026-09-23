@@ -85,6 +85,14 @@ def _emitir_no_mercadopago(charge) -> dict:
     fica guardado na cobrança e aparece no botão "copiar Pix" da tela, pra
     quando alguém pedir o código direto.
     """
+    tem_email = bool((charge.customer.email or "").strip())
+
+    if not tem_email:
+        # Sem e-mail no cadastro, o checkout pararia pra pedir um — e campo a
+        # mais no caminho é cobrança que não se paga na hora. O link do Pix
+        # abre direto no QR Code, sem pedir nada. Só Pix, mas sem atrito.
+        return mercadopago_adapter.create_charge_pix(charge)
+
     emissao = mercadopago_adapter.create_charge_preference(charge)
     if charge.payment_method == PaymentMethod.PIX:
         try:

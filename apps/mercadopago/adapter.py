@@ -30,6 +30,19 @@ def map_status(mp_status: str) -> ChargeStatus:
     return _MAPA_STATUS.get(mp_status, ChargeStatus.FAILED)
 
 
+def _pagador(customer) -> dict | None:
+    """Dados do cliente pra o checkout já vir preenchido. Sem e-mail não há o
+    que preencher — devolve `None` e quem chama decide o que fazer."""
+    email = (customer.email or "").strip()
+    if not email:
+        return None
+    partes = customer.legal_name.strip().split(" ", 1)
+    pagador = {"email": email, "name": partes[0]}
+    if len(partes) > 1:
+        pagador["surname"] = partes[1]
+    return pagador
+
+
 def create_charge_preference(charge) -> dict:
     """Cria a preferência de pagamento pra uma `Charge` já existente e devolve
     `{"external_id": ..., "payment_link": ...}` — quem persiste isso na
@@ -38,6 +51,7 @@ def create_charge_preference(charge) -> dict:
         external_reference=str(charge.id),
         description=f"{charge.get_charge_type_display()} — {charge.customer.legal_name}",
         amount=charge.amount,
+        payer=_pagador(charge.customer),
     )
     return {"external_id": resposta["id"], "payment_link": resposta.get("init_point", "")}
 

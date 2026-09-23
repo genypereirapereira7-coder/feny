@@ -22,13 +22,21 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {_access_token()}", "Content-Type": "application/json"}
 
 
-def create_preference(*, external_reference: str, description: str, amount, back_urls: dict | None = None) -> dict:
+def create_preference(
+    *, external_reference: str, description: str, amount, payer: dict | None = None,
+    back_urls: dict | None = None,
+) -> dict:
     """POST /checkout/preferences — devolve o payload cru do Mercado Pago
     (tem `id` da preferência e `init_point`, o link de pagamento)."""
     corpo = {
         "external_reference": external_reference,
         "items": [{"title": description, "quantity": 1, "unit_price": float(amount), "currency_id": "BRL"}],
     }
+    if payer:
+        # Com o pagador preenchido, o checkout não para pra pedir e-mail —
+        # o cliente cai direto na escolha do meio de pagamento. Cada campo a
+        # menos no caminho é uma cobrança a mais que se paga na hora.
+        corpo["payer"] = payer
     if settings.MERCADOPAGO_NOTIFICATION_URL:
         corpo["notification_url"] = settings.MERCADOPAGO_NOTIFICATION_URL
     if back_urls:
