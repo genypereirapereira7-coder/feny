@@ -23,7 +23,6 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record
-from apps.core.choices import PaymentMethod
 from apps.core.exceptions import DomainError
 from apps.finance.models import (
     Charge,
@@ -74,44 +73,28 @@ def create_customer_fixed_charges(customer, total, *, payment_method=None):
 
 
 def _emitir_no_mercadopago(charge) -> dict:
-    """Emite a cobrança como **link de pagamento** do Mercado Pago.
+    """Emite a cobrança como link de pagamento do Mercado Pago.
 
-    O link é melhor do que o copia-e-cola no WhatsApp por dois motivos: o
-    cliente toca e paga, em vez de copiar um código de 150 caracteres; e na
-    página ele escolhe Pix, cartão ou boleto, então uma cobrança só atende
-    quem prefere cada meio.
-
-    O copia-e-cola continua sendo gerado quando a forma de pagamento é Pix —
-    fica guardado na cobrança e aparece no botão "copiar Pix" da tela, pra
-    quando alguém pedir o código direto.
+    Um link só, servindo os três meios: o cliente abre e escolhe entre Pix,
+    cartão e boleto na hora de pagar.
     """
-    # Pix vai pelo caminho curto. O link do Pix abre **direto no QR Code**,
-    # com botão de copiar — nada entre a pessoa e o pagamento.
-    #
-    # O checkout completo, mesmo com o pagador já preenchido, ainda passa por
-    # uma tela de "Revise o seu pagamento" e exige tocar em "Criar Pix" antes
-    # de mostrar o código. São dois passos a mais para quem já decidiu pagar,
-    # e cada passo é uma chance de deixar pra depois.
-    if charge.payment_method == PaymentMethod.PIX:
-        return mercadopago_adapter.create_charge_pix(charge)
-
-    # Cartão e boleto só existem dentro do checkout, então aí ele se justifica.
+    # Um link só, com os três meios. Quem decide como pagar é o cliente, na
+    # hora — não a Feny, no cadastro. Escolher por ele no cadastro obrigava a
+    # adivinhar a preferência de alguém que ainda nem foi cobrado, e travava
+    # num meio só quem talvez preferisse outro.
     return mercadopago_adapter.create_charge_preference(charge)
 
 
-def _link_e_do_pix(charge) -> bool:
-    """O link guardado leva direto ao QR do Pix?
+def _link_esta_atualizado(charge) -> bool:
+    """O link guardado é do formato que o sistema emite hoje?
 
-    O link do Pix aponta pro pagamento (`/payments/<id>/ticket`); o do
-    checkout aponta pro fluxo de revisão (`/checkout/v1/redirect`). Olhar a
-    forma da URL não é elegante, mas é o único sinal que fica guardado — e o
-    preço de errar é só reemitir uma vez a mais.
-
-    Não dá pra usar a presença do copia-e-cola como sinal: houve uma fase em
-    que a emissão guardava o código **e** o link do checkout no mesmo
-    registro, então "tem código" não significa "o link é do Pix".
+    A cobrança guarda o link da primeira emissão. Quando a forma de emitir
+    muda, os links antigos continuam lá e cada reenvio repete o caminho
+    velho — a correção não alcança o que já existe. Comparar pela forma da
+    URL não é elegante, mas é o único sinal guardado, e errar custa só uma
+    reemissão a mais.
     """
-    return "/payments/" in (charge.payment_link or "")
+    return "/checkout/" in (charge.payment_link or "")
 
 
 def send_charge_whatsapp(charge):
@@ -131,8 +114,7 @@ def send_charge_whatsapp(charge):
     # ficou com link de checkout enquanto o cliente paga por Pix veio de uma
     # emissão anterior e mandaria o caminho longo de novo. Sem esta checagem,
     # o link errado se perpetua — cada reenvio repete o que já não funcionava.
-    link_nao_combina = charge.payment_method == PaymentMethod.PIX and not _link_e_do_pix(charge)
-    if charge.status == ChargeStatus.PENDING and (not charge.payment_link or link_nao_combina):
+    if charge.status == ChargeStatus.PENDING and not _link_esta_atualizado(charge):
         try:
             emissao = _emitir_no_mercadopago(charge)
         except MercadoPagoError:

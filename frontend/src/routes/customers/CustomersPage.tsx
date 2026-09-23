@@ -22,7 +22,7 @@ import { CampoTelefone } from "../../components/CampoTelefone"
 import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import type { BillingType, Customer, CustomerKind, PaginatedResponse, PaymentMethod, ProjectType, RecurrenceType } from "../../lib/types"
+import type { BillingType, Customer, CustomerKind, PaginatedResponse, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<CustomerKind, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
 
@@ -181,7 +181,6 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
   const [document, setDocument] = useState("")
   const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
-  const [preferredPaymentMethod, setPreferredPaymentMethod] = useState<PaymentMethod>("PIX")
   const [billingType, setBillingType] = useState<BillingType>("FIXED")
   const [projectType, setProjectType] = useState<ProjectType | "">("")
   const [projectNotes, setProjectNotes] = useState("")
@@ -200,7 +199,6 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
         document,
         email,
         phone,
-        preferred_payment_method: preferredPaymentMethod,
         billing_type: billingType,
         project_type: projectType,
         project_notes: projectNotes,
@@ -299,13 +297,6 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <CampoTelefone valor={phone} aoMudar={setPhone} />
-        <Field label="Forma de pagamento preferida">
-          <Select value={preferredPaymentMethod} onChange={(e) => setPreferredPaymentMethod(e.target.value as PaymentMethod)}>
-            <option value="PIX">Pix (copia e cola)</option>
-            <option value="BOLETO">Boleto</option>
-            <option value="CARD">Cartão</option>
-          </Select>
-        </Field>
         {kind === "COMPANY" && (
           <Field label="Nome do responsável (opcional)">
             <Input value={nomeResponsavel} onChange={(e) => setNomeResponsavel(e.target.value)} />

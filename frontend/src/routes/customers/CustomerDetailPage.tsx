@@ -25,7 +25,7 @@ import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, PaymentMethod, Project, ProjectType, RecurrenceType } from "../../lib/types"
+import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, Project, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<string, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
 type Aba = "resumo" | "projetos" | "financeiro" | "documentos"
@@ -152,7 +152,6 @@ function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: 
   const [legalName, setLegalName] = useState(cliente.legal_name)
   const [email, setEmail] = useState(cliente.email)
   const [phone, setPhone] = useState(cliente.phone)
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(cliente.preferred_payment_method)
   const [billingType, setBillingType] = useState<BillingType>(cliente.billing_type)
   const [projectType, setProjectType] = useState<ProjectType | "">(cliente.project_type)
   const [projectNotes, setProjectNotes] = useState(cliente.project_notes)
@@ -170,7 +169,6 @@ function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: 
         legal_name: legalName,
         email,
         phone,
-        preferred_payment_method: paymentMethod,
         billing_type: billingType,
         ...(billingType === "RECURRING"
           ? {
@@ -248,13 +246,6 @@ function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: 
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <CampoTelefone valor={phone} aoMudar={setPhone} />
-        <Field label="Forma de pagamento">
-          <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}>
-            <option value="PIX">Pix (copia e cola)</option>
-            <option value="BOLETO">Boleto</option>
-            <option value="CARD">Cartão</option>
-          </Select>
-        </Field>
         <Field label="Projeto (opcional)">
           <Select value={projectType} onChange={(e) => setProjectType(e.target.value as ProjectType | "")}>
             <option value="">Sem projeto por enquanto</option>
