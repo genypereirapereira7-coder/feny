@@ -2,12 +2,11 @@ from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
-from django.utils import timezone
 
 from apps.core.choices import PaymentMethod, ProjectType
 from apps.customers.models import Customer, CustomerKind
 from apps.dashboard import services
-from apps.finance.models import Charge, ChargeStatus, ChargeType, Expense, Revenue, RevenueSource
+from apps.finance.models import RecurringSubscription, SubscriptionStatus, Charge, ChargeStatus, ChargeType
 from apps.projects.models import Project, ProjectStatus
 from apps.quotations.models import Quotation, QuotationStatus
 from apps.users.models import Role, User
@@ -23,24 +22,6 @@ class DashboardServicesTestCase(TestCase):
             kind=CustomerKind.INDIVIDUAL, legal_name="Fulano", document="11144477735",
             preferred_payment_method=PaymentMethod.BOLETO, created_by=self.vendedor,
         )
-
-
-class QuotationsSummaryTests(DashboardServicesTestCase):
-    def test_conta_por_status_incluindo_zerados(self):
-        Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="x", amount="1000.00", status=QuotationStatus.DRAFT,
-        )
-        Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="y", amount="2000.00", status=QuotationStatus.APPROVED, decided_by=self.gerente,
-        )
-
-        resultado = services.quotations_summary()
-
-        self.assertEqual(resultado[QuotationStatus.DRAFT], 1)
-        self.assertEqual(resultado[QuotationStatus.APPROVED], 1)
-        self.assertEqual(resultado[QuotationStatus.REJECTED], 0)
 
 
 class FinanceSummaryTests(DashboardServicesTestCase):
@@ -76,46 +57,31 @@ class FinanceSummaryTests(DashboardServicesTestCase):
         self.assertEqual(resultado["overdue_total"], "500.00")
         self.assertEqual(resultado["overdue_count"], 1)
 
-    def test_receita_e_despesa_do_mes(self):
-        agora = timezone.now()
-        Revenue.objects.create(source=RevenueSource.OTHER, amount=Decimal("1000.00"), received_at=agora)
-        Expense.objects.create(
-            category="infra", description="Servidor", amount=Decimal("200.00"), due_date=date.today(),
-            status=Expense.Status.PAID, paid_at=agora, created_by=self.gerente,
+    def test_mensalidade_soma_so_assinaturas_ativas(self):
+        """O que sustenta o mês é a soma das recorrências ativas — pausada ou
+        cancelada não entra."""
+        RecurringSubscription.objects.create(
+            customer=self.cliente, service_description="", amount=Decimal("250.00"),
+            start_date=date.today(), next_billing_date=date.today(),
         )
-        # Despesa pendente não deve entrar no "pago no mês".
-        Expense.objects.create(
-            category="infra", description="Outro", amount=Decimal("999.00"), due_date=date.today(),
-            created_by=self.gerente,
+        pausada = RecurringSubscription.objects.create(
+            customer=self.cliente, service_description="", amount=Decimal("999.00"),
+            start_date=date.today(), next_billing_date=date.today(),
         )
+        pausada.status = SubscriptionStatus.PAUSED
+        pausada.save(update_fields=["status"])
 
         resultado = services.finance_summary()
-        self.assertEqual(resultado["revenue_this_month"], "1000.00")
-        self.assertEqual(resultado["expenses_paid_this_month"], "200.00")
-        self.assertEqual(resultado["net_this_month"], "800.00")
+        self.assertEqual(Decimal(resultado["monthly_recurring"]), Decimal("250.00"))
 
     def test_sem_dados_devolve_zero_nao_none(self):
         resultado = services.finance_summary()
         self.assertEqual(resultado["receivable_pending"], "0.00")
         self.assertEqual(resultado["overdue_total"], "0.00")
-        self.assertEqual(resultado["commissions_pending"], "0.00")
+        self.assertEqual(Decimal(resultado["monthly_recurring"]), Decimal("0"))
 
 
 class SalesAndDeveloperSummaryTests(DashboardServicesTestCase):
-    def test_sales_summary_e_escopado_ao_proprio_vendedor(self):
-        outro_vendedor = User.objects.create_user(username="v2", password="senha-forte-123", role=Role.SALES)
-        Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="x", amount="1000.00", status=QuotationStatus.DRAFT,
-        )
-        Quotation.objects.create(
-            customer=self.cliente, sales_rep=outro_vendedor, service_type=ProjectType.WEBSITE,
-            description="y", amount="2000.00", status=QuotationStatus.DRAFT,
-        )
-
-        resultado = services.sales_summary(self.vendedor)
-        self.assertEqual(resultado["quotations_by_status"][QuotationStatus.DRAFT], 1)
-
     def test_developer_summary_e_escopado_ao_proprio_responsavel(self):
         outro_dev = User.objects.create_user(username="dev2", password="senha-forte-123", role=Role.DEVELOPER)
         orcamento = Quotation.objects.create(
@@ -136,7 +102,7 @@ class SalesAndDeveloperSummaryTests(DashboardServicesTestCase):
 class BuildSummaryRoleDispatchTests(DashboardServicesTestCase):
     def test_admin_e_gerente_veem_tudo(self):
         resultado = services.build_summary(self.gerente)
-        self.assertIn("quotations", resultado)
+        self.assertNotIn("quotations", resultado)
         self.assertIn("projects", resultado)
         self.assertIn("finance", resultado)
         self.assertIn("customers", resultado)
@@ -146,15 +112,15 @@ class BuildSummaryRoleDispatchTests(DashboardServicesTestCase):
         resultado = services.build_summary(financeiro)
         self.assertEqual(set(resultado), {"finance", "customers"})
 
-    def test_vendedor_ve_so_sales(self):
+    def test_vendedor_ve_projetos_e_clientes(self):
         resultado = services.build_summary(self.vendedor)
-        self.assertEqual(set(resultado), {"sales"})
+        self.assertEqual(set(resultado), {"projects", "customers"})
 
     def test_developer_ve_so_projects_by_status(self):
         resultado = services.build_summary(self.dev)
         self.assertEqual(set(resultado), {"projects_by_status"})
 
-    def test_support_ve_quotations_e_projects_sem_finance(self):
+    def test_support_ve_so_projects_sem_finance(self):
         suporte = User.objects.create_user(username="s1", password="senha-forte-123", role=Role.SUPPORT)
         resultado = services.build_summary(suporte)
-        self.assertEqual(set(resultado), {"quotations", "projects"})
+        self.assertEqual(set(resultado), {"projects"})

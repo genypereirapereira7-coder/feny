@@ -5,6 +5,9 @@ from django.db import models
 
 
 class PaymentMethod(models.TextChoices):
+    # PIX primeiro: é o padrão da Feny — o "copia e cola" que o Mercado Pago
+    # gera e a Evolution manda no WhatsApp do cliente.
+    PIX = "PIX", "Pix (copia e cola)"
     BOLETO = "BOLETO", "Boleto"
     CARD = "CARD", "Cartão"
 

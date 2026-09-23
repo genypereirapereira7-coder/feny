@@ -45,6 +45,36 @@ def create_preference(*, external_reference: str, description: str, amount, back
     return resposta.json()
 
 
+def create_pix_payment(*, external_reference: str, description: str, amount, payer_email: str) -> dict:
+    """POST /v1/payments com `payment_method_id=pix` — devolve o payload cru,
+    onde mora o copia-e-cola em
+    `point_of_interaction.transaction_data.qr_code`.
+
+    É um endpoint diferente do `/checkout/preferences`: preferência devolve um
+    link de checkout, e o que o cliente da Feny precisa receber no WhatsApp é
+    o código copia-e-cola pra colar no banco. `X-Idempotency-Key` com o id da
+    cobrança evita cobrar duas vezes se a requisição for repetida.
+    """
+    corpo = {
+        "transaction_amount": float(amount),
+        "description": description,
+        "payment_method_id": "pix",
+        "external_reference": external_reference,
+        "payer": {"email": payer_email},
+    }
+    cabecalhos = {**_headers(), "X-Idempotency-Key": external_reference}
+    try:
+        resposta = requests.post(
+            f"{settings.MERCADOPAGO_BASE_URL}/v1/payments",
+            json=corpo, headers=cabecalhos, timeout=_TIMEOUT_SEGUNDOS,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise MercadoPagoError(f"Falha de rede ao criar Pix no Mercado Pago: {exc}") from exc
+    if not resposta.ok:
+        raise MercadoPagoError(f"Mercado Pago recusou a criação do Pix: {resposta.status_code} {resposta.text}")
+    return resposta.json()
+
+
 def get_payment(payment_id: str) -> dict:
     """GET /v1/payments/{id} — a única fonte de verdade sobre o status real
     de um pagamento; o webhook nunca confia no que o payload dele mesmo diz."""

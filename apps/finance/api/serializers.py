@@ -12,7 +12,7 @@ class ChargeSerializer(serializers.ModelSerializer):
         fields = (
             "id", "project", "customer", "charge_type", "percentage", "amount", "due_date",
             "status", "payment_method", "external_provider", "external_id", "payment_link",
-            "paid_at", "created_at", "updated_at",
+            "pix_copy_paste", "paid_at", "created_at", "updated_at",
         )
         read_only_fields = fields
 
@@ -56,7 +56,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     class Meta:
         model = RecurringSubscription
         fields = (
-            "id", "customer", "project", "service_description", "amount", "frequency",
+            "id", "customer", "project", "service_description", "recurrence_type", "amount", "frequency",
             "start_date", "next_billing_date", "status", "external_id", "created_at", "updated_at",
         )
         read_only_fields = (
@@ -76,7 +76,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         mudarem no meio de uma assinatura ativa não é uma edição de campo,
         seria uma decisão de negócio (reajuste) que esta fase não define —
         cancelar e criar de novo é o caminho por enquanto."""
-        campos_nao_editaveis = set(validated_data) - {"service_description", "project"}
+        campos_nao_editaveis = set(validated_data) - {"service_description", "project", "recurrence_type"}
         if campos_nao_editaveis:
             raise serializers.ValidationError(
                 {campo: "Não é possível editar este campo de uma assinatura existente." for campo in campos_nao_editaveis}

@@ -35,12 +35,6 @@ const CustomerDetailPage = lazy(() =>
   import("./routes/customers/CustomerDetailPage").then((m) => ({ default: m.CustomerDetailPage })),
 )
 const LeadsPage = lazy(() => import("./routes/leads/LeadsPage").then((m) => ({ default: m.LeadsPage })))
-const QuotationsPage = lazy(() =>
-  import("./routes/quotations/QuotationsPage").then((m) => ({ default: m.QuotationsPage })),
-)
-const QuotationDetailPage = lazy(() =>
-  import("./routes/quotations/QuotationDetailPage").then((m) => ({ default: m.QuotationDetailPage })),
-)
 const ProjectsPage = lazy(() => import("./routes/projects/ProjectsPage").then((m) => ({ default: m.ProjectsPage })))
 const ProjectDetailPage = lazy(() =>
   import("./routes/projects/ProjectDetailPage").then((m) => ({ default: m.ProjectDetailPage })),
@@ -49,33 +43,22 @@ const ChargesPage = lazy(() => import("./routes/finance/ChargesPage").then((m) =
 const ChargeDetailPage = lazy(() =>
   import("./routes/finance/ChargeDetailPage").then((m) => ({ default: m.ChargeDetailPage })),
 )
-const RevenuesPage = lazy(() => import("./routes/finance/RevenuesPage").then((m) => ({ default: m.RevenuesPage })))
-const CashFlowPage = lazy(() => import("./routes/finance/CashFlowPage").then((m) => ({ default: m.CashFlowPage })))
-const ExpensesPage = lazy(() => import("./routes/finance/ExpensesPage").then((m) => ({ default: m.ExpensesPage })))
 const SubscriptionsPage = lazy(() =>
   import("./routes/finance/SubscriptionsPage").then((m) => ({ default: m.SubscriptionsPage })),
 )
-const CommissionsPage = lazy(() =>
-  import("./routes/finance/CommissionsPage").then((m) => ({ default: m.CommissionsPage })),
-)
 const DocumentsPage = lazy(() => import("./routes/DocumentsPage").then((m) => ({ default: m.DocumentsPage })))
-const SupportPage = lazy(() => import("./routes/support/SupportPage").then((m) => ({ default: m.SupportPage })))
 const TeamPage = lazy(() => import("./routes/team/TeamPage").then((m) => ({ default: m.TeamPage })))
 const SettingsPage = lazy(() => import("./routes/SettingsPage").then((m) => ({ default: m.SettingsPage })))
-const AuditPage = lazy(() => import("./routes/AuditPage").then((m) => ({ default: m.AuditPage })))
 
 // Rotas do painel que existiam na raiz antes do site — mantidas como
 // redirecionamento pra não quebrar bookmark nem link colado em conversa.
 const ROTAS_ANTIGAS = [
   "clientes",
-  "orcamentos",
   "projetos",
   "financeiro",
   "documentos",
-  "suporte",
   "equipe",
   "configuracoes",
-  "auditoria",
 ]
 
 export default function App() {
@@ -96,22 +79,14 @@ export default function App() {
                     <Route path="clientes" element={<CustomersPage />} />
                     <Route path="clientes/:id" element={<CustomerDetailPage />} />
                     <Route path="leads" element={<LeadsPage />} />
-                    <Route path="orcamentos" element={<QuotationsPage />} />
-                    <Route path="orcamentos/:id" element={<QuotationDetailPage />} />
                     <Route path="projetos" element={<ProjectsPage />} />
                     <Route path="projetos/:id" element={<ProjectDetailPage />} />
                     <Route path="financeiro/cobrancas" element={<ChargesPage />} />
                     <Route path="financeiro/cobrancas/:id" element={<ChargeDetailPage />} />
-                    <Route path="financeiro/receitas" element={<RevenuesPage />} />
-                    <Route path="financeiro/fluxo-de-caixa" element={<CashFlowPage />} />
-                    <Route path="financeiro/despesas" element={<ExpensesPage />} />
                     <Route path="financeiro/assinaturas" element={<SubscriptionsPage />} />
-                    <Route path="financeiro/comissoes" element={<CommissionsPage />} />
                     <Route path="documentos" element={<DocumentsPage />} />
-                    <Route path="suporte" element={<SupportPage />} />
                     <Route path="equipe" element={<TeamPage />} />
                     <Route path="configuracoes" element={<SettingsPage />} />
-                    <Route path="auditoria" element={<AuditPage />} />
 
                     {/* Rota inexistente dentro do painel volta pro dashboard —
                         jogar quem está trabalhando no site institucional seria

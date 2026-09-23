@@ -12,6 +12,7 @@ import {
   Field,
   Input,
   Modal,
+  Select,
   Spinner,
   StatusBadge,
   Table,
@@ -23,7 +24,7 @@ import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import type { Charge, Customer, CustomerContact, PaginatedResponse, Project } from "../../lib/types"
+import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, PaymentMethod, Project, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<string, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
 type Aba = "resumo" | "projetos" | "financeiro" | "documentos"
@@ -33,6 +34,7 @@ export function CustomerDetailPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [aba, setAba] = useState<Aba>("resumo")
+  const [editando, setEditando] = useState(false)
 
   const { data: cliente, isLoading, isError } = useQuery({
     queryKey: ["customer", id],
@@ -68,9 +70,14 @@ export function CustomerDetailPage() {
           <h1 className="text-xl font-semibold text-slate-100">{cliente.legal_name}</h1>
           <p className="mt-1 font-mono text-sm text-slate-500">{cliente.document}</p>
         </div>
-        <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
-          {RAZAO_KIND[cliente.kind]}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
+            {RAZAO_KIND[cliente.kind]}
+          </span>
+          <Button variant="secondary" onClick={() => setEditando(true)}>
+            Editar
+          </Button>
+        </div>
       </div>
 
       <div className="mb-6 flex gap-1 border-b border-slate-800">
@@ -92,9 +99,153 @@ export function CustomerDetailPage() {
 
       {aba === "resumo" && <AbaResumo cliente={cliente} />}
       {aba === "projetos" && <AbaProjetos customerId={cliente.id} />}
-      {aba === "financeiro" && vePainelFinanceiro && <AbaFinanceiro customerId={cliente.id} />}
+      {aba === "financeiro" && vePainelFinanceiro && <AbaFinanceiro cliente={cliente} />}
       {aba === "documentos" && <DocumentsPanel customerId={cliente.id} />}
+
+      {editando && <EditarClienteModal cliente={cliente} onClose={() => setEditando(false)} />}
     </div>
+  )
+}
+
+function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const toast = useToast()
+  const [legalName, setLegalName] = useState(cliente.legal_name)
+  const [email, setEmail] = useState(cliente.email)
+  const [phone, setPhone] = useState(cliente.phone)
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(cliente.preferred_payment_method)
+  const [billingType, setBillingType] = useState<BillingType>(cliente.billing_type)
+  const [projectType, setProjectType] = useState<ProjectType | "">(cliente.project_type)
+  const [projectNotes, setProjectNotes] = useState(cliente.project_notes)
+  const [recurringAmount, setRecurringAmount] = useState(cliente.recurring?.amount ?? "")
+  const [recurringDueDate, setRecurringDueDate] = useState(cliente.recurring?.next_billing_date ?? "")
+  const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>(cliente.recurring?.recurrence_type ?? "SITE_SYSTEM")
+  const [fixedTotalAmount, setFixedTotalAmount] = useState("")
+  const [erro, setErro] = useState<string | null>(null)
+
+  const mutation = useMutation({
+    // Não manda o documento: o CPF é travado na edição (o backend ignora de
+    // qualquer jeito, mas nem enviar deixa a intenção clara).
+    mutationFn: () =>
+      api.patch(`/customers/${cliente.id}/`, {
+        legal_name: legalName,
+        email,
+        phone,
+        preferred_payment_method: paymentMethod,
+        billing_type: billingType,
+        ...(billingType === "RECURRING"
+          ? {
+              recurring_amount: recurringAmount,
+              recurring_due_date: recurringDueDate,
+              recurrence_type: recurrenceType,
+            }
+          : {}),
+        ...(billingType === "FIXED" && fixedTotalAmount
+          ? { fixed_total_amount: fixedTotalAmount }
+          : {}),
+        project_type: projectType,
+        project_notes: projectNotes,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customer", cliente.id] })
+      queryClient.invalidateQueries({ queryKey: ["customers"] })
+      toast.success("Cliente atualizado.")
+      onClose()
+    },
+    onError: (e) => setErro(extrairMensagemErro(e, "Não foi possível salvar o cliente.")),
+  })
+
+  const enviar = (evento: FormEvent) => {
+    evento.preventDefault()
+    setErro(null)
+    mutation.mutate()
+  }
+
+  return (
+    <Modal title="Editar cliente" onClose={onClose}>
+      <form onSubmit={enviar} className="space-y-4">
+        <Field label="Como o cliente paga">
+          <Select value={billingType} onChange={(e) => setBillingType(e.target.value as BillingType)}>
+            <option value="FIXED">Fixo — comprou o sistema (30% + 70%)</option>
+            <option value="RECURRING">Recorrente — paga mensalmente</option>
+          </Select>
+        </Field>
+        {billingType === "RECURRING" && (
+          <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/40 p-4">
+            <Field label="Valor da mensalidade (R$)">
+              <Input type="number" step="0.01" min="0" value={recurringAmount} onChange={(e) => setRecurringAmount(e.target.value)} placeholder="250.00" />
+            </Field>
+            <Field label="Próximo vencimento">
+              <Input type="date" value={recurringDueDate} onChange={(e) => setRecurringDueDate(e.target.value)} />
+            </Field>
+            <Field label="Tipo da recorrência">
+              <Select value={recurrenceType} onChange={(e) => setRecurrenceType(e.target.value as RecurrenceType)}>
+                <option value="SITE_SYSTEM">Site / Sistema</option>
+                <option value="MAINTENANCE">Manutenção</option>
+              </Select>
+            </Field>
+          </div>
+        )}
+        {billingType === "FIXED" && (
+          <Field label="Valor total do projeto (gera as cobranças 30% + 70%)">
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={fixedTotalAmount}
+              onChange={(e) => setFixedTotalAmount(e.target.value)}
+              placeholder="Preencha só se ainda não houver cobranças"
+            />
+          </Field>
+        )}
+        <Field label="Nome / Razão social">
+          <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} required />
+        </Field>
+        <Field label={cliente.kind === "INDIVIDUAL" ? "CPF (não editável)" : "CNPJ (não editável)"}>
+          {/* CPF travado de propósito: é a identidade do cliente. */}
+          <Input value={cliente.document} disabled />
+        </Field>
+        <Field label="E-mail">
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <Field label="Telefone">
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(11) 99999-9999" />
+        </Field>
+        <Field label="Forma de pagamento">
+          <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}>
+            <option value="PIX">Pix (copia e cola)</option>
+            <option value="BOLETO">Boleto</option>
+            <option value="CARD">Cartão</option>
+          </Select>
+        </Field>
+        <Field label="Projeto (opcional)">
+          <Select value={projectType} onChange={(e) => setProjectType(e.target.value as ProjectType | "")}>
+            <option value="">Sem projeto por enquanto</option>
+            <option value="WEBSITE">Site / Landing page</option>
+            <option value="SYSTEM">Sistema sob medida</option>
+            <option value="AUTOMATION">Automação</option>
+            <option value="PWA">PWA</option>
+            <option value="APP">Aplicativo</option>
+            <option value="SAAS">SaaS</option>
+            <option value="OTHER">Outro</option>
+          </Select>
+        </Field>
+        <Field label="Detalhes do projeto (opcional)">
+          <Input value={projectNotes} onChange={(e) => setProjectNotes(e.target.value)} placeholder="Ex.: site institucional para clínica" />
+        </Field>
+
+        {erro && <p className="text-sm text-red-400">{erro}</p>}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={mutation.isPending}>
+            {mutation.isPending ? "Salvando…" : "Salvar alterações"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
@@ -271,7 +422,15 @@ function AbaProjetos({ customerId }: { customerId: string }) {
   )
 }
 
-function AbaFinanceiro({ customerId }: { customerId: string }) {
+const ROTULO_COBRANCA: Record<string, string> = {
+  INITIAL: "Sinal (30%)",
+  FINAL: "Saldo (70%)",
+  RECURRING: "Mensalidade",
+  SCOPE_CHANGE: "Alteração de escopo",
+}
+
+function AbaFinanceiro({ cliente }: { cliente: Customer }) {
+  const customerId = cliente.id
   const { data, isLoading, isError } = useQuery({
     queryKey: ["charges"],
     queryFn: async () => (await api.get<PaginatedResponse<Charge>>("/finance/charges/")).data,
@@ -283,33 +442,135 @@ function AbaFinanceiro({ customerId }: { customerId: string }) {
   const cobrancas = data?.results.filter((c) => c.customer === customerId) ?? []
 
   return (
+    <div className="space-y-4">
+      <PainelCobranca cliente={cliente} temCobrancas={cobrancas.length > 0} />
     <Card>
       {cobrancas.length === 0 ? (
-        <EmptyState message="Nenhuma cobrança relacionada a este cliente." />
+        <EmptyState message="Nenhuma cobrança ainda." />
       ) : (
         <Table>
           <thead>
             <tr>
-              <Th>Tipo</Th>
+              <Th>Cobrança</Th>
               <Th>Valor</Th>
               <Th>Vencimento</Th>
               <Th>Status</Th>
+              <Th>Ações</Th>
             </tr>
           </thead>
           <tbody>
             {cobrancas.map((cobranca) => (
-              <Tr key={cobranca.id}>
-                <Td>{cobranca.charge_type}</Td>
-                <Td className="font-medium text-slate-100">{formatBRL(cobranca.amount)}</Td>
-                <Td>{cobranca.due_date}</Td>
-                <Td>
-                  <StatusBadge status={cobranca.status} />
-                </Td>
-              </Tr>
+              <LinhaCobranca key={cobranca.id} cobranca={cobranca} />
             ))}
           </tbody>
         </Table>
       )}
     </Card>
+    </div>
+  )
+}
+
+function PainelCobranca({ cliente, temCobrancas }: { cliente: Customer; temCobrancas: boolean }) {
+  const queryClient = useQueryClient()
+  const toast = useToast()
+  const cobrarAgora = useMutation({
+    mutationFn: () => api.post(`/finance/subscriptions/${cliente.recurring?.id}/charge-now/`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["charges"] })
+      queryClient.invalidateQueries({ queryKey: ["customer", cliente.id] })
+      toast.success("Cobrança gerada e enviada no WhatsApp.")
+    },
+    onError: (e) => toast.error(extrairMensagemErro(e, "Não foi possível cobrar agora.")),
+  })
+
+  if (cliente.billing_type === "RECURRING") {
+    if (!cliente.recurring) {
+      return (
+        <Card>
+          <p className="text-sm text-slate-400">
+            Cliente recorrente sem mensalidade configurada. Defina o valor e o vencimento em <strong>Editar</strong>.
+          </p>
+        </Card>
+      )
+    }
+    return (
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm text-slate-300">
+            Mensalidade de <strong className="text-slate-100">{formatBRL(cliente.recurring.amount)}</strong> ·
+            próximo vencimento <strong className="text-slate-100">{cliente.recurring.next_billing_date}</strong>
+            <div className="mt-1 text-xs text-slate-500">
+              A cobrança sai sozinha no vencimento. Use o botão pra cobrar antes ou depois.
+            </div>
+          </div>
+          <Button disabled={cobrarAgora.isPending} onClick={() => cobrarAgora.mutate()}>
+            {cobrarAgora.isPending ? "Cobrando…" : "Cobrar agora no WhatsApp"}
+          </Button>
+        </div>
+      </Card>
+    )
+  }
+
+  if (!temCobrancas) {
+    return (
+      <Card>
+        <p className="text-sm text-slate-400">
+          Cliente fixo sem cobranças. Defina o <strong>valor total do projeto</strong> em <strong>Editar</strong> —
+          o sistema cria o sinal (30%) e o saldo (70%) automaticamente.
+        </p>
+      </Card>
+    )
+  }
+  return null
+}
+
+function LinhaCobranca({ cobranca }: { cobranca: Charge }) {
+  const toast = useToast()
+  const enviar = useMutation({
+    mutationFn: () => api.post(`/finance/charges/${cobranca.id}/send-whatsapp/`),
+    onSuccess: () => toast.success("Cobrança enviada no WhatsApp."),
+    onError: (e) => toast.error(extrairMensagemErro(e, "Não foi possível enviar no WhatsApp.")),
+  })
+  return (
+    <Tr>
+      <Td>{ROTULO_COBRANCA[cobranca.charge_type] ?? cobranca.charge_type}</Td>
+      <Td className="font-medium text-slate-100">{formatBRL(cobranca.amount)}</Td>
+      <Td>{cobranca.due_date}</Td>
+      <Td>
+        <StatusBadge status={cobranca.status} />
+      </Td>
+      <Td>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => enviar.mutate()} disabled={enviar.isPending}>
+            {enviar.isPending ? "Enviando…" : "Enviar no WhatsApp"}
+          </Button>
+          {cobranca.pix_copy_paste ? (
+            <button
+              type="button"
+              className="text-xs text-emerald-400 hover:text-emerald-300"
+              onClick={() => {
+                navigator.clipboard?.writeText(cobranca.pix_copy_paste)
+                toast.success("Pix copia e cola copiado.")
+              }}
+            >
+              copiar Pix
+            </button>
+          ) : (
+            cobranca.payment_link && (
+              <button
+                type="button"
+                className="text-xs text-indigo-400 hover:text-indigo-300"
+                onClick={() => {
+                  navigator.clipboard?.writeText(cobranca.payment_link)
+                  toast.success("Link copiado.")
+                }}
+              >
+                copiar link
+              </button>
+            )
+          )}
+        </div>
+      </Td>
+    </Tr>
   )
 }

@@ -23,6 +23,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record
+from apps.core.choices import PaymentMethod
 from apps.core.exceptions import DomainError
 from apps.finance.models import (
     Charge,
@@ -48,6 +49,75 @@ _DUAS_CASAS = Decimal("0.01")
 
 def _arredondar(valor: Decimal) -> Decimal:
     return valor.quantize(_DUAS_CASAS, rounding=ROUND_HALF_UP)
+
+
+def create_customer_fixed_charges(customer, total, *, payment_method=None):
+    """Cria as duas cobranças do cliente FIXO: sinal 30% e saldo 70%, ligadas
+    ao cliente (sem projeto). Cada uma é disparada no WhatsApp por botão
+    (`send_charge_whatsapp`). O saldo é `total - sinal` (não 70% recalculado)
+    pra não divergir um centavo do total. Nenhum `float` — tudo `Decimal`."""
+    total = Decimal(str(total))
+    metodo = payment_method or customer.preferred_payment_method
+    sinal = _arredondar(total * Decimal("0.30"))
+    saldo = _arredondar(total - sinal)
+    hoje = timezone.localdate()
+    with transaction.atomic():
+        inicial = Charge.objects.create(
+            customer=customer, charge_type=ChargeType.INITIAL, percentage=Decimal("30.00"),
+            amount=sinal, due_date=hoje, payment_method=metodo, status=ChargeStatus.PENDING,
+        )
+        final = Charge.objects.create(
+            customer=customer, charge_type=ChargeType.FINAL, percentage=Decimal("70.00"),
+            amount=saldo, due_date=hoje, payment_method=metodo, status=ChargeStatus.PENDING,
+        )
+    return inicial, final
+
+
+def _emitir_no_mercadopago(charge) -> dict:
+    """Pix quando a forma de pagamento é Pix (devolve o copia-e-cola), senão a
+    preferência de checkout (devolve link). Uma porta só pra os dois caminhos."""
+    if charge.payment_method == PaymentMethod.PIX:
+        return mercadopago_adapter.create_charge_pix(charge)
+    return mercadopago_adapter.create_charge_preference(charge)
+
+
+def send_charge_whatsapp(charge):
+    """Dispara a cobrança no WhatsApp do cliente pela Evolution. Monta a
+    mensagem com o valor e, se já houver, o copia-e-cola/link do Mercado Pago.
+    Sem telefone não há pra quem mandar — erro de domínio, não 500."""
+    from apps.whatsapp import client as whatsapp_client
+
+    numero = (charge.customer.phone or "").strip()
+    if not numero:
+        raise DomainError("Cliente sem telefone cadastrado — não há pra quem enviar.")
+
+    # Um botão só: se ainda não há copia-e-cola e o Mercado Pago estiver
+    # configurado, emite agora. Sem MP configurado não é erro — manda a
+    # cobrança mesmo assim, só sem o código.
+    if not charge.pix_copy_paste and not charge.external_id and charge.status == ChargeStatus.PENDING:
+        try:
+            emissao = _emitir_no_mercadopago(charge)
+        except MercadoPagoError:
+            emissao = None
+        if emissao:
+            charge.external_id = emissao["external_id"]
+            charge.payment_link = emissao.get("payment_link", "")
+            charge.pix_copy_paste = emissao.get("pix_copy_paste", "")
+            charge.save(update_fields=["external_id", "payment_link", "pix_copy_paste", "updated_at"])
+
+    valor = f"R$ {charge.amount:.2f}".replace(".", ",")
+    if charge.pix_copy_paste:
+        linha_pgto = f"\n\nPix copia e cola:\n{charge.pix_copy_paste}"
+    elif charge.payment_link:
+        linha_pgto = f"\n\nPara pagar:\n{charge.payment_link}"
+    else:
+        linha_pgto = ""
+    texto = (
+        f"Ol\u00e1, {charge.customer.legal_name}! Segue a cobran\u00e7a do seu "
+        f"{charge.get_charge_type_display()} no valor de {valor}.{linha_pgto}"
+    )
+    whatsapp_client.send_text(numero, texto)
+    return charge
 
 
 def create_initial_charge(project: Project, actor, *, due_date=None, payment_method=None) -> Charge:
@@ -299,13 +369,15 @@ def _somar_um_mes(data: date) -> date:
 
 def create_subscription(
     customer, actor, *, service_description: str, amount: Decimal, start_date: date, project=None,
+    recurrence_type=None,
 ) -> RecurringSubscription:
     """Só registra o contrato (ARCHITECTURE.md §6.5) — não gera nenhuma
     `Charge` aqui. Quem cobra é sempre `generate_recurring_charges`, pra não
     ter duas rotas que criam `Charge RECURRING` de jeitos diferentes."""
+    extras = {"recurrence_type": recurrence_type} if recurrence_type else {}
     subscription = RecurringSubscription.objects.create(
         customer=customer, project=project, service_description=service_description,
-        amount=amount, start_date=start_date, next_billing_date=start_date,
+        amount=amount, start_date=start_date, next_billing_date=start_date, **extras,
     )
     record(
         user=actor, action="subscription.created", entity=subscription,
@@ -343,6 +415,51 @@ def _transicionar_assinatura(subscription, actor, novo_status, acao) -> Recurrin
     return subscription
 
 
+def _cobranca_da_assinatura(subscription, actor=None) -> Charge:
+    """Cria a `Charge RECURRING` de uma assinatura e avança o ciclo. Usada
+    tanto pelo cron (`generate_recurring_charges`) quanto pelo botão "cobrar
+    agora" — uma rota só criando cobrança recorrente, nunca duas."""
+    with transaction.atomic():
+        charge = Charge.objects.create(
+            project=subscription.project,
+            recurring_subscription=subscription,
+            customer=subscription.customer,
+            charge_type=ChargeType.RECURRING,
+            amount=subscription.amount,
+            due_date=subscription.next_billing_date,
+            payment_method=subscription.customer.preferred_payment_method,
+        )
+        record(
+            user=actor, action="charge.created", entity=charge,
+            before=None, after={"charge_type": charge.charge_type, "amount": str(charge.amount)},
+            metadata={"subscription_id": str(subscription.id)},
+        )
+        subscription.next_billing_date = _somar_um_mes(subscription.next_billing_date)
+        subscription.save(update_fields=["next_billing_date", "updated_at"])
+    return charge
+
+
+def charge_subscription_now(subscription, actor=None):
+    """Botão "cobrar agora": gera a cobrança da recorrência fora do vencimento
+    (antes ou depois) e dispara no WhatsApp. O envio emite o Pix junto, se o
+    Mercado Pago estiver configurado.
+
+    Devolve `(charge, erro_do_envio)`: se o WhatsApp falhar, a cobrança **já
+    existe e é válida** — falhar o envio não é motivo pra desfazer a cobrança,
+    e quem chamou precisa poder dizer isso com clareza em vez de mostrar só um
+    erro como se nada tivesse acontecido."""
+    from apps.whatsapp.exceptions import EvolutionApiError
+
+    if subscription.status != SubscriptionStatus.ACTIVE:
+        raise DomainError("Só uma recorrência ativa pode ser cobrada.")
+    charge = _cobranca_da_assinatura(subscription, actor)
+    try:
+        send_charge_whatsapp(charge)
+    except (DomainError, EvolutionApiError) as exc:
+        return charge, str(exc)
+    return charge, None
+
+
 def generate_recurring_charges(actor=None, reference_date: date | None = None) -> dict:
     """Roda por `manage.py generate_recurring_charges` (cron). Pra cada
     assinatura `ACTIVE` com `next_billing_date <= hoje`: cria a `Charge
@@ -357,25 +474,7 @@ def generate_recurring_charges(actor=None, reference_date: date | None = None) -
 
     geradas = falhas_emissao = 0
     for subscription in subscriptions:
-        with transaction.atomic():
-            charge = Charge.objects.create(
-                project=subscription.project,
-                recurring_subscription=subscription,
-                customer=subscription.customer,
-                charge_type=ChargeType.RECURRING,
-                amount=subscription.amount,
-                due_date=subscription.next_billing_date,
-                payment_method=subscription.customer.preferred_payment_method,
-            )
-            record(
-                user=actor, action="charge.created", entity=charge,
-                before=None, after={"charge_type": charge.charge_type, "amount": str(charge.amount)},
-                metadata={"subscription_id": str(subscription.id)},
-            )
-
-            subscription.next_billing_date = _somar_um_mes(subscription.next_billing_date)
-            subscription.save(update_fields=["next_billing_date", "updated_at"])
-
+        charge = _cobranca_da_assinatura(subscription, actor)
         geradas += 1
         try:
             issue_charge(charge, actor)

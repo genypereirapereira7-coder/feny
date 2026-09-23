@@ -21,7 +21,7 @@ import {
 import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import type { Customer, CustomerKind, PaginatedResponse, PaymentMethod } from "../../lib/types"
+import type { BillingType, Customer, CustomerKind, PaginatedResponse, PaymentMethod, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<CustomerKind, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
 
@@ -134,7 +134,14 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
   const [document, setDocument] = useState("")
   const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
-  const [preferredPaymentMethod, setPreferredPaymentMethod] = useState<PaymentMethod>("BOLETO")
+  const [preferredPaymentMethod, setPreferredPaymentMethod] = useState<PaymentMethod>("PIX")
+  const [billingType, setBillingType] = useState<BillingType>("FIXED")
+  const [projectType, setProjectType] = useState<ProjectType | "">("")
+  const [projectNotes, setProjectNotes] = useState("")
+  const [recurringAmount, setRecurringAmount] = useState("")
+  const [recurringDueDate, setRecurringDueDate] = useState("")
+  const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>("SITE_SYSTEM")
+  const [fixedTotalAmount, setFixedTotalAmount] = useState("")
   const [nomeResponsavel, setNomeResponsavel] = useState("")
   const [erro, setErro] = useState<string | null>(null)
 
@@ -147,6 +154,19 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
         email,
         phone,
         preferred_payment_method: preferredPaymentMethod,
+        billing_type: billingType,
+        project_type: projectType,
+        project_notes: projectNotes,
+        ...(billingType === "RECURRING"
+          ? {
+              recurring_amount: recurringAmount,
+              recurring_due_date: recurringDueDate,
+              recurrence_type: recurrenceType,
+            }
+          : {}),
+        ...(billingType === "FIXED" && fixedTotalAmount
+          ? { fixed_total_amount: fixedTotalAmount }
+          : {}),
       })
       // "Nome do responsável" (spec de frontend §20) não é campo do Customer
       // — é um CustomerContact. Cria um automaticamente quando informado,
@@ -180,6 +200,48 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
             <option value="COMPANY">Pessoa jurídica</option>
           </Select>
         </Field>
+        <Field label="Como o cliente paga">
+          <Select value={billingType} onChange={(e) => setBillingType(e.target.value as BillingType)}>
+            <option value="FIXED">Fixo — comprou o sistema (30% + 70%)</option>
+            <option value="RECURRING">Recorrente — paga mensalmente</option>
+          </Select>
+        </Field>
+        {billingType === "RECURRING" && (
+          <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/40 p-4">
+            <Field label="Valor da mensalidade (R$)">
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={recurringAmount}
+                onChange={(e) => setRecurringAmount(e.target.value)}
+                placeholder="250.00"
+                required
+              />
+            </Field>
+            <Field label="1º vencimento">
+              <Input type="date" value={recurringDueDate} onChange={(e) => setRecurringDueDate(e.target.value)} required />
+            </Field>
+            <Field label="Tipo da recorrência">
+              <Select value={recurrenceType} onChange={(e) => setRecurrenceType(e.target.value as RecurrenceType)}>
+                <option value="SITE_SYSTEM">Site / Sistema</option>
+                <option value="MAINTENANCE">Manutenção</option>
+              </Select>
+            </Field>
+          </div>
+        )}
+        {billingType === "FIXED" && (
+          <Field label="Valor total do projeto (opcional — gera as cobranças 30% + 70%)">
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={fixedTotalAmount}
+              onChange={(e) => setFixedTotalAmount(e.target.value)}
+              placeholder="Ex.: 1000.00 — deixe vazio pra definir depois"
+            />
+          </Field>
+        )}
         <Field label="Nome / Razão social">
           <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} required />
         </Field>
@@ -194,6 +256,7 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="Forma de pagamento preferida">
           <Select value={preferredPaymentMethod} onChange={(e) => setPreferredPaymentMethod(e.target.value as PaymentMethod)}>
+            <option value="PIX">Pix (copia e cola)</option>
             <option value="BOLETO">Boleto</option>
             <option value="CARD">Cartão</option>
           </Select>
@@ -203,6 +266,22 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
             <Input value={nomeResponsavel} onChange={(e) => setNomeResponsavel(e.target.value)} />
           </Field>
         )}
+
+        <Field label="Projeto (opcional — pode definir depois)">
+          <Select value={projectType} onChange={(e) => setProjectType(e.target.value as ProjectType | "")}>
+            <option value="">Sem projeto por enquanto</option>
+            <option value="WEBSITE">Site / Landing page</option>
+            <option value="SYSTEM">Sistema sob medida</option>
+            <option value="AUTOMATION">Automação</option>
+            <option value="PWA">PWA</option>
+            <option value="APP">Aplicativo</option>
+            <option value="SAAS">SaaS</option>
+            <option value="OTHER">Outro</option>
+          </Select>
+        </Field>
+        <Field label="Detalhes do projeto (opcional)">
+          <Input value={projectNotes} onChange={(e) => setProjectNotes(e.target.value)} placeholder="Ex.: site institucional para clínica" />
+        </Field>
 
         {erro && <p className="text-sm text-red-400">{erro}</p>}
 

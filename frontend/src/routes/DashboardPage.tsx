@@ -13,8 +13,7 @@ export function DashboardPage() {
   if (isLoading) return <p className="text-sm text-slate-500">Carregando…</p>
   if (isError || !data) return <p className="text-sm text-red-400">Não foi possível carregar o dashboard.</p>
 
-  const semNadaAinda =
-    !data.finance && !data.quotations && !data.projects && !data.projects_by_status && !data.customers && !data.sales
+  const semNadaAinda = !data.finance && !data.projects && !data.projects_by_status && !data.customers
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -26,13 +25,10 @@ export function DashboardPage() {
         <section>
           <h2 className="mb-3 text-sm font-semibold text-slate-500 uppercase tracking-wide">Financeiro</h2>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <StatCard label="Mensalidades ativas" value={formatBRL(data.finance.monthly_recurring)} />
             <StatCard label="A receber" value={formatBRL(data.finance.receivable_pending)} />
             <StatCard label="Vencido" value={formatBRL(data.finance.overdue_total)} />
             <StatCard label="Qtd. vencida" value={data.finance.overdue_count} />
-            <StatCard label="Receita no mês" value={formatBRL(data.finance.revenue_this_month)} />
-            <StatCard label="Despesas pagas no mês" value={formatBRL(data.finance.expenses_paid_this_month)} />
-            <StatCard label="Líquido no mês" value={formatBRL(data.finance.net_this_month)} />
-            <StatCard label="Comissões pendentes" value={formatBRL(data.finance.commissions_pending)} />
           </div>
         </section>
       )}
@@ -42,28 +38,16 @@ export function DashboardPage() {
           <h2 className="mb-3 text-sm font-semibold text-slate-500 uppercase tracking-wide">Clientes</h2>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <StatCard label="Total" value={data.customers.total} />
+            <StatCard label="Recorrentes" value={data.customers.recurring} />
+            <StatCard label="Fixos" value={data.customers.fixed} />
             <StatCard label="Novos no mês" value={data.customers.new_this_month} />
           </div>
         </section>
       )}
 
-      {(data.quotations || data.projects) && (
+      {data.projects && (
         <section className="grid gap-4 sm:grid-cols-2">
-          {data.quotations && <StatusBreakdown title="Orçamentos" counts={data.quotations} />}
-          {data.projects && <StatusBreakdown title="Projetos" counts={data.projects} />}
-        </section>
-      )}
-
-      {data.sales && (
-        <section>
-          <h2 className="mb-3 text-sm font-semibold text-slate-500 uppercase tracking-wide">Minhas vendas</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <StatusBreakdown title="Meus orçamentos" counts={data.sales.quotations_by_status} />
-            <div className="grid grid-cols-2 gap-4">
-              <StatCard label="Comissão pendente" value={formatBRL(data.sales.commissions_pending)} />
-              <StatCard label="Comissão paga" value={formatBRL(data.sales.commissions_paid)} />
-            </div>
-          </div>
+          <StatusBreakdown title="Projetos" counts={data.projects} />
         </section>
       )}
 

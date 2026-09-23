@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from apps.core.choices import PaymentMethod
+from apps.core.choices import PaymentMethod, ProjectType
 from apps.core.models import BaseModel
 from apps.customers.validators import somente_digitos, validar_cnpj, validar_cpf
 
@@ -10,6 +10,19 @@ from apps.customers.validators import somente_digitos, validar_cnpj, validar_cpf
 class CustomerKind(models.TextChoices):
     INDIVIDUAL = "INDIVIDUAL", "Pessoa física"
     COMPANY = "COMPANY", "Pessoa jurídica"
+
+
+class BillingType(models.TextChoices):
+    """Como o cliente paga o trabalho — a escolha central do novo fluxo.
+
+    FIXED: comprou o sistema/site. Paga 30% de sinal e 70% na entrega, cada
+    parcela disparada por botão no WhatsApp.
+    RECURRING: paga mensalmente (o site/sistema ou a manutenção). A cobrança
+    sai sozinha no vencimento, pela Evolution.
+    """
+
+    FIXED = "FIXED", "Fixo (compra do sistema)"
+    RECURRING = "RECURRING", "Recorrente (mensal)"
 
 
 class Customer(BaseModel):
@@ -30,7 +43,18 @@ class Customer(BaseModel):
     document = models.CharField(max_length=14, unique=True)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=20, blank=True)
-    preferred_payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices)
+    preferred_payment_method = models.CharField(
+        max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.PIX
+    )
+    # Como o cliente paga: fixo (30/70) ou recorrente (mensal). Default FIXED
+    # pra não travar a migração dos clientes que já existem.
+    billing_type = models.CharField(
+        max_length=20, choices=BillingType.choices, default=BillingType.FIXED, db_index=True
+    )
+    # O projeto que o cliente quer/vai fazer — opcional de propósito: dá pra
+    # cadastrar o cliente agora e definir o projeto depois (pedido do fluxo).
+    project_type = models.CharField(max_length=20, choices=ProjectType.choices, blank=True)
+    project_notes = models.TextField(blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, related_name="customers_created", on_delete=models.PROTECT
     )

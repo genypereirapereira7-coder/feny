@@ -27,7 +27,9 @@ class ChargePermission(BasePermission):
         user = request.user
         if not (user and user.is_authenticated):
             return False
-        if view.action in ("list", "retrieve"):
+        # `send_whatsapp` é ação operacional do dia a dia (mandar a cobrança
+        # pro cliente), então o gerente também pode — junto de listar/ver.
+        if view.action in ("list", "retrieve", "send_whatsapp"):
             return user.role in (*_PODE_GERENCIAR, Role.MANAGER)
         return user.role in _PODE_GERENCIAR
 
@@ -37,6 +39,8 @@ class ExpensePermission(BasePermission):
         user = request.user
         if not (user and user.is_authenticated):
             return False
+        # `send_whatsapp` é ação operacional do dia a dia (mandar a cobrança
+        # pro cliente), então o gerente também pode — junto de listar/ver.
         if view.action in ("list", "retrieve"):
             return user.role in (*_PODE_GERENCIAR, Role.MANAGER)
         return user.role in _PODE_GERENCIAR
@@ -47,7 +51,9 @@ class SubscriptionPermission(BasePermission):
         user = request.user
         if not (user and user.is_authenticated):
             return False
-        if view.action in ("list", "retrieve"):
+        # `send_whatsapp` é ação operacional do dia a dia (mandar a cobrança
+        # pro cliente), então o gerente também pode — junto de listar/ver.
+        if view.action in ("list", "retrieve", "charge_now"):
             return user.role in (*_PODE_GERENCIAR, Role.MANAGER)
         return user.role in _PODE_GERENCIAR
 

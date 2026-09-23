@@ -30,6 +30,11 @@ const MENSAGEM_SUCESSO: Record<string, string> = {
   cancel: "Assinatura cancelada.",
 }
 
+const ROTULO_RECORRENCIA: Record<string, string> = {
+  SITE_SYSTEM: "Site / Sistema",
+  MAINTENANCE: "Manutenção",
+}
+
 export function SubscriptionsPage() {
   const { user } = useAuth()
   const toast = useToast()
@@ -42,6 +47,18 @@ export function SubscriptionsPage() {
   })
   const { data: clientes } = useLookup<Customer>("customers", "/customers/", (c) => c.legal_name)
 
+  // Cobrar fora do vencimento (antes ou depois): gera a cobrança e já dispara
+  // no WhatsApp do cliente.
+  const cobrarAgora = useMutation({
+    mutationFn: (id: string) => api.post(`/finance/subscriptions/${id}/charge-now/`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["subscriptions"] })
+      queryClient.invalidateQueries({ queryKey: ["charges"] })
+      toast.success("Cobrança gerada e enviada no WhatsApp.")
+    },
+    onError: (e) => toast.error(extrairMensagemErro(e, "Não foi possível cobrar agora.")),
+  })
+
   const transicao = useMutation({
     mutationFn: ({ id, rota }: { id: string; rota: string }) => api.post(`/finance/subscriptions/${id}/${rota}/`),
     onSuccess: (_dados, variaveis) => {
@@ -53,6 +70,7 @@ export function SubscriptionsPage() {
 
   // SubscriptionPermission no backend: só ADMIN/FINANCE agem — MANAGER só vê (§9).
   const podeGerenciar = user && ["ADMIN", "FINANCE"].includes(user.role)
+  const podeCobrar = user && ["ADMIN", "FINANCE", "MANAGER"].includes(user.role)
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -73,7 +91,7 @@ export function SubscriptionsPage() {
               <thead>
                 <tr>
                   <Th>Cliente</Th>
-                  <Th>Serviço</Th>
+                  <Th>Tipo</Th>
                   <Th>Valor/mês</Th>
                   <Th>Próxima cobrança</Th>
                   <Th>Status</Th>
@@ -86,7 +104,12 @@ export function SubscriptionsPage() {
                     <Td className="font-medium text-slate-100">
                       {clientes?.[assinatura.customer] ?? assinatura.customer}
                     </Td>
-                    <Td>{assinatura.service_description}</Td>
+                    <Td>
+                      <div>{ROTULO_RECORRENCIA[assinatura.recurrence_type] ?? "Site / Sistema"}</div>
+                      {assinatura.service_description && (
+                        <div className="text-xs text-slate-500">{assinatura.service_description}</div>
+                      )}
+                    </Td>
                     <Td>{formatBRL(assinatura.amount)}</Td>
                     <Td>{assinatura.next_billing_date}</Td>
                     <Td>
@@ -94,6 +117,14 @@ export function SubscriptionsPage() {
                     </Td>
                     <Td>
                       <div className="flex gap-2">
+                        {podeCobrar && assinatura.status === "ACTIVE" && (
+                          <Button
+                            disabled={cobrarAgora.isPending}
+                            onClick={() => cobrarAgora.mutate(assinatura.id)}
+                          >
+                            {cobrarAgora.isPending ? "Cobrando…" : "Cobrar agora"}
+                          </Button>
+                        )}
                         {podeGerenciar && assinatura.status === "ACTIVE" && (
                           <Button
                             variant="secondary"

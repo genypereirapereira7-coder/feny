@@ -52,6 +52,9 @@ class Charge(BaseModel):
     external_provider = models.CharField(max_length=30, default="mercadopago")
     external_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
     payment_link = models.URLField(blank=True)
+    # O copia-e-cola do Pix (o "QR em texto" que o cliente cola no banco).
+    # Texto livre e longo — não é URL, então `TextField`, não `URLField`.
+    pix_copy_paste = models.TextField(blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

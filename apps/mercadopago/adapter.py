@@ -42,6 +42,28 @@ def create_charge_preference(charge) -> dict:
     return {"external_id": resposta["id"], "payment_link": resposta.get("init_point", "")}
 
 
+def create_charge_pix(charge) -> dict:
+    """Gera o Pix da cobrança e devolve
+    `{"external_id", "pix_copy_paste", "payment_link"}`.
+
+    O e-mail do pagador é exigido pelo Mercado Pago; cliente sem e-mail
+    cadastrado recebe um endereço derivado do id — bem-formado, só pra a API
+    aceitar, já que a cobrança chega pelo WhatsApp e não por e-mail."""
+    email = (charge.customer.email or "").strip() or f"cliente-{charge.customer.id}@feny.com.br"
+    resposta = client.create_pix_payment(
+        external_reference=str(charge.id),
+        description=f"{charge.get_charge_type_display()} — {charge.customer.legal_name}",
+        amount=charge.amount,
+        payer_email=email,
+    )
+    dados = (resposta.get("point_of_interaction") or {}).get("transaction_data") or {}
+    return {
+        "external_id": str(resposta["id"]),
+        "pix_copy_paste": dados.get("qr_code", ""),
+        "payment_link": dados.get("ticket_url", ""),
+    }
+
+
 def verify_signature(*, data_id: str, x_signature: str, x_request_id: str, secret: str) -> bool:
     """Esquema `x-signature` do Mercado Pago: `ts=<epoch>,v1=<hmac-sha256>`
     sobre o manifesto `id:<data_id>;request-id:<x_request_id>;ts:<ts>;`.

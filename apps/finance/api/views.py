@@ -2,7 +2,9 @@ from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.core.exceptions import DomainError
 from apps.finance import services
+from apps.whatsapp.exceptions import EvolutionApiError
 from apps.finance.api.serializers import (
     ChargeCreateSerializer,
     ChargeSerializer,
@@ -71,6 +73,17 @@ class ChargeViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.G
     def issue(self, request, pk=None):
         charge = services.issue_charge(self.get_object(), request.user)
         return Response(self.get_serializer(charge).data)
+
+    @action(detail=True, methods=["post"], url_path="send-whatsapp")
+    def send_whatsapp(self, request, pk=None):
+        """Dispara a cobrança no WhatsApp do cliente (botão do fluxo Fixo 30/70
+        e também útil no recorrente). Erro de telefone/Evolution vira 400 com
+        mensagem, não 500."""
+        try:
+            services.send_charge_whatsapp(self.get_object())
+        except (DomainError, EvolutionApiError) as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"detail": "Cobrança enviada no WhatsApp."})
 
 
 class PaymentViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -152,6 +165,24 @@ class SubscriptionViewSet(
     def cancel(self, request, pk=None):
         subscription = services.cancel_subscription(self.get_object(), request.user)
         return Response(self.get_serializer(subscription).data)
+
+    @action(detail=True, methods=["post"], url_path="charge-now")
+    def charge_now(self, request, pk=None):
+        """Cobra a recorrência fora do vencimento (antes ou depois) e dispara
+        no WhatsApp na hora. Problema de telefone/Evolution vira 400 com
+        mensagem, não 500."""
+        try:
+            _, erro_envio = services.charge_subscription_now(self.get_object(), request.user)
+        except DomainError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        if erro_envio:
+            # A cobrança existe; só o envio falhou. Dizer isso evita o usuário
+            # achar que nada aconteceu e clicar de novo, gerando cobrança dupla.
+            return Response(
+                {"detail": f"Cobrança gerada, mas não foi enviada no WhatsApp: {erro_envio}"},
+                status=200,
+            )
+        return Response({"detail": "Cobrança gerada e enviada no WhatsApp."})
 
 
 class CommissionViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):

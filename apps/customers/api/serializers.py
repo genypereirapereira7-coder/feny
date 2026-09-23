@@ -1,6 +1,10 @@
 from rest_framework import serializers
 
-from apps.customers.models import Customer, CustomerContact, CustomerKind
+from datetime import date
+
+from apps.customers.models import BillingType, Customer, CustomerContact, CustomerKind
+from apps.finance.models import SubscriptionStatus
+from apps.finance.models.recurring import RecurrenceType
 from apps.customers.validators import somente_digitos, validar_cnpj, validar_cpf
 
 
@@ -22,43 +26,162 @@ class CustomerSerializer(serializers.ModelSerializer):
     # detecta duplicata de verdade (ver `validate()` abaixo).
     document = serializers.CharField(max_length=32)
 
+    # Config da recorrência — só faz sentido quando billing_type=RECURRING.
+    # Write-only: entram pra criar/atualizar a Assinatura; a leitura volta pelo
+    # campo `recurring` (o estado atual da assinatura ativa).
+    recurring_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, write_only=True, required=False, allow_null=True
+    )
+    recurring_due_date = serializers.DateField(write_only=True, required=False, allow_null=True)
+    recurrence_type = serializers.ChoiceField(
+        choices=RecurrenceType.choices, write_only=True, required=False
+    )
+    fixed_total_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, write_only=True, required=False, allow_null=True
+    )
+    recurring = serializers.SerializerMethodField()
+
+    def get_recurring(self, obj):
+        """Resumo da assinatura ativa, pro frontend mostrar e pré-preencher a
+        edição. `None` quando o cliente não é recorrente."""
+        sub = obj.subscriptions.filter(status=SubscriptionStatus.ACTIVE).order_by("-created_at").first()
+        if not sub:
+            return None
+        return {
+            "id": str(sub.id),
+            "amount": str(sub.amount),
+            "next_billing_date": sub.next_billing_date.isoformat(),
+            "recurrence_type": sub.recurrence_type,
+        }
+
     class Meta:
         model = Customer
         fields = (
             "id", "kind", "legal_name", "document", "email", "phone",
-            "preferred_payment_method", "created_by", "contacts",
-            "created_at", "updated_at",
+            "preferred_payment_method", "billing_type", "project_type", "project_notes",
+            "recurring_amount", "recurring_due_date", "recurrence_type", "recurring",
+            "fixed_total_amount",
+            "created_by", "contacts", "created_at", "updated_at",
         )
         read_only_fields = ("id", "created_by", "created_at", "updated_at")
 
     def validate(self, attrs):
-        """CPF/CNPJ de verdade, não só formato — ver `apps/customers/validators.py`.
+        """CPF/CNPJ de verdade, unicidade e trava de edição.
 
-        Duplica a checagem que `Customer.clean()` também faz porque aqui dá
-        pra devolver um 400 da API com a mensagem certa; deixar o
-        `ValidationError` do Django estourar de dentro do `.save()` viraria um
-        500 feio.
+        Na **edição** (cliente já existe) o documento e o tipo PF/PJ são a
+        identidade do cliente e ficam travados — qualquer valor enviado pra
+        eles é ignorado. O resto continua editável (telefone, forma de
+        pagamento, tipo de cobrança, projeto): é o "editar tudo, menos o CPF".
 
-        A checagem de unicidade também precisa ser manual, e não confiada ao
-        `UniqueValidator` automático do DRF: ele roda campo a campo, antes
-        deste método, sobre o valor *bruto* ainda com pontuação — então nunca
-        bate com o valor já normalizado (só dígitos) salvo no banco, e deixa
-        passar um duplicado que só estoura como `ValidationError` do Django
-        (500) dentro de `full_clean()` no `.save()`.
+        No **cadastro** valida o dígito verificador e a unicidade. A checagem
+        de unicidade é manual (não o `UniqueValidator` do DRF) porque aquele
+        roda sobre o valor bruto com pontuação e o banco guarda só dígitos —
+        nunca bateria, deixando passar duplicado.
         """
-        kind = attrs.get("kind", getattr(self.instance, "kind", None))
-        documento = somente_digitos(attrs.get("document", getattr(self.instance, "document", "")))
-        attrs["document"] = documento
+        if self.instance is not None:
+            attrs.pop("document", None)
+            attrs.pop("kind", None)
+            return attrs
 
+        kind = attrs.get("kind")
+        documento = somente_digitos(attrs.get("document", ""))
+        attrs["document"] = documento
         if kind == CustomerKind.INDIVIDUAL and not validar_cpf(documento):
             raise serializers.ValidationError({"document": "CPF inválido."})
         if kind == CustomerKind.COMPANY and not validar_cnpj(documento):
             raise serializers.ValidationError({"document": "CNPJ inválido."})
-
-        ja_existe = Customer.objects.filter(document=documento)
-        if self.instance is not None:
-            ja_existe = ja_existe.exclude(pk=self.instance.pk)
-        if ja_existe.exists():
+        if Customer.objects.filter(document=documento).exists():
             raise serializers.ValidationError({"document": "Já existe um cliente com este documento."})
 
+        self._validar_recorrencia(attrs)
         return attrs
+
+    def _validar_recorrencia(self, attrs):
+        """Cliente recorrente precisa de valor e vencimento — mas só cobra isso
+        quando a config ainda não existe (cadastro novo, ou virando recorrente
+        sem assinatura). Editar telefone de um recorrente que já tem assinatura
+        não deve exigir reenviar valor/data."""
+        billing = attrs.get("billing_type") or getattr(self.instance, "billing_type", None)
+        if billing != BillingType.RECURRING:
+            return
+        ja_tem = (
+            self.instance is not None
+            and self.instance.subscriptions.filter(status=SubscriptionStatus.ACTIVE).exists()
+        )
+        falta_valor = attrs.get("recurring_amount") is None and not ja_tem
+        falta_data = attrs.get("recurring_due_date") is None and not ja_tem
+        erros = {}
+        if falta_valor:
+            erros["recurring_amount"] = "Informe o valor da mensalidade."
+        if falta_data:
+            erros["recurring_due_date"] = "Informe a data de vencimento."
+        if erros:
+            raise serializers.ValidationError(erros)
+
+    def _sync_assinatura(self, customer, recorrencia):
+        """Cria/atualiza a assinatura ativa do cliente recorrente — é ela que a
+        `generate_recurring_charges` usa pra gerar a cobrança no vencimento."""
+        if customer.billing_type != BillingType.RECURRING:
+            return
+        valor = recorrencia.get("recurring_amount")
+        vencimento = recorrencia.get("recurring_due_date")
+        tipo = recorrencia.get("recurrence_type")
+        sub = customer.subscriptions.filter(status=SubscriptionStatus.ACTIVE).order_by("-created_at").first()
+        if sub is None:
+            # Sempre pelo serviço, nunca `objects.create()` direto: é ele que
+            # fixa `next_billing_date` num lugar só e registra a criação.
+            from apps.finance.services import create_subscription
+
+            ator = getattr(self.context.get("request"), "user", None)
+            create_subscription(
+                customer,
+                ator,
+                service_description="",
+                amount=valor,
+                start_date=vencimento or date.today(),
+                recurrence_type=tipo or RecurrenceType.SITE_SYSTEM,
+            )
+            return
+        # já existe: atualiza só o que veio
+        if valor is not None:
+            sub.amount = valor
+        if vencimento is not None:
+            sub.next_billing_date = vencimento
+        if tipo:
+            sub.recurrence_type = tipo
+        sub.save()
+
+    def _extrair_recorrencia(self, validated_data):
+        return {
+            "recurring_amount": validated_data.pop("recurring_amount", None),
+            "recurring_due_date": validated_data.pop("recurring_due_date", None),
+            "recurrence_type": validated_data.pop("recurrence_type", None),
+        }
+
+    def _sync_cobrancas_fixas(self, customer, total):
+        """Cliente FIXO com valor total → cria as cobranças 30/70 (sinal e
+        saldo). Só cria se ainda não houver cobrança pra este cliente — editar
+        não duplica. Cada uma é disparada no WhatsApp por botão na tela."""
+        if customer.billing_type != BillingType.FIXED or total is None:
+            return
+        if customer.charges.exists():
+            return
+        from apps.finance.services import create_customer_fixed_charges
+
+        create_customer_fixed_charges(customer, total)
+
+    def create(self, validated_data):
+        recorrencia = self._extrair_recorrencia(validated_data)
+        total_fixo = validated_data.pop("fixed_total_amount", None)
+        customer = super().create(validated_data)
+        self._sync_assinatura(customer, recorrencia)
+        self._sync_cobrancas_fixas(customer, total_fixo)
+        return customer
+
+    def update(self, instance, validated_data):
+        recorrencia = self._extrair_recorrencia(validated_data)
+        total_fixo = validated_data.pop("fixed_total_amount", None)
+        customer = super().update(instance, validated_data)
+        self._sync_assinatura(customer, recorrencia)
+        self._sync_cobrancas_fixas(customer, total_fixo)
+        return customer

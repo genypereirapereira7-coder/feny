@@ -10,6 +10,17 @@ class SubscriptionFrequency(models.TextChoices):
     MONTHLY = "MONTHLY", "Mensal"
 
 
+class RecurrenceType(models.TextChoices):
+    """O que a mensalidade cobre — pedido do fluxo do Geny.
+
+    SITE_SYSTEM: o cliente paga o próprio site/sistema mensalmente.
+    MAINTENANCE: mensalidade de manutenção do que já foi entregue.
+    """
+
+    SITE_SYSTEM = "SITE_SYSTEM", "Site / Sistema"
+    MAINTENANCE = "MAINTENANCE", "Manutenção"
+
+
 class SubscriptionStatus(models.TextChoices):
     ACTIVE = "ACTIVE", "Ativa"
     PAUSED = "PAUSED", "Pausada"
@@ -30,7 +41,10 @@ class RecurringSubscription(BaseModel):
     project = models.ForeignKey(
         "projects.Project", null=True, blank=True, related_name="subscriptions", on_delete=models.PROTECT
     )
-    service_description = models.CharField(max_length=200)
+    service_description = models.CharField(max_length=200, blank=True)
+    recurrence_type = models.CharField(
+        max_length=20, choices=RecurrenceType.choices, default=RecurrenceType.SITE_SYSTEM
+    )
     amount = models.DecimalField(
         max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
     )

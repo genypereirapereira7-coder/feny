@@ -28,26 +28,19 @@ export interface TwoFactorSetupResponse {
 // Cada seção só existe na resposta se o papel do usuário tiver acesso a ela
 // (apps/dashboard/services.py::build_summary decide isso no backend).
 export interface DashboardSummary {
-  quotations?: Record<string, number>
   projects?: Record<string, number>
   projects_by_status?: Record<string, number>
   finance?: {
     receivable_pending: string
     overdue_total: string
     overdue_count: number
-    revenue_this_month: string
-    expenses_paid_this_month: string
-    net_this_month: string
-    commissions_pending: string
+    monthly_recurring: string
   }
   customers?: {
     total: number
     new_this_month: number
-  }
-  sales?: {
-    quotations_by_status: Record<string, number>
-    commissions_pending: string
-    commissions_paid: string
+    fixed: number
+    recurring: number
   }
 }
 
@@ -61,7 +54,9 @@ export interface PaginatedResponse<T> {
 // --- customers (apps/customers) ---
 
 export type CustomerKind = "INDIVIDUAL" | "COMPANY"
-export type PaymentMethod = "BOLETO" | "CARD"
+export type BillingType = "FIXED" | "RECURRING"
+export type RecurrenceType = "SITE_SYSTEM" | "MAINTENANCE"
+export type PaymentMethod = "PIX" | "BOLETO" | "CARD"
 
 export interface CustomerContact {
   id: string
@@ -81,6 +76,10 @@ export interface Customer {
   email: string
   phone: string
   preferred_payment_method: PaymentMethod
+  billing_type: BillingType
+  project_type: ProjectType | ""
+  project_notes: string
+  recurring: { id: string; amount: string; next_billing_date: string; recurrence_type: RecurrenceType } | null
   created_by: string
   contacts: CustomerContact[]
   created_at: string
@@ -157,6 +156,7 @@ export interface Charge {
   external_provider: string
   external_id: string | null
   payment_link: string
+  pix_copy_paste: string
   paid_at: string | null
   created_at: string
   updated_at: string
@@ -221,6 +221,7 @@ export interface Subscription {
   customer: string
   project: string | null
   service_description: string
+  recurrence_type: RecurrenceType
   amount: string
   frequency: "MONTHLY"
   start_date: string
