@@ -109,10 +109,15 @@ def send_charge_whatsapp(charge):
     if not numero:
         raise DomainError("Cliente sem telefone cadastrado — não há pra quem enviar.")
 
-    # Um botão só: se ainda não há copia-e-cola e o Mercado Pago estiver
-    # configurado, emite agora. Sem MP configurado não é erro — manda a
-    # cobrança mesmo assim, só sem o código.
-    if not charge.pix_copy_paste and not charge.external_id and charge.status == ChargeStatus.PENDING:
+    # Um botão só: emite no Mercado Pago aqui, se for o caso. Sem MP
+    # configurado não é erro — manda a cobrança mesmo assim, só sem o link.
+    #
+    # Reemite quando o link guardado não serve mais: cobrança pendente que
+    # ficou com link de checkout enquanto o cliente paga por Pix veio de uma
+    # emissão anterior e mandaria o caminho longo de novo. Sem esta checagem,
+    # o link errado se perpetua — cada reenvio repete o que já não funcionava.
+    link_nao_combina = charge.payment_method == PaymentMethod.PIX and not charge.pix_copy_paste
+    if charge.status == ChargeStatus.PENDING and (not charge.payment_link or link_nao_combina):
         try:
             emissao = _emitir_no_mercadopago(charge)
         except MercadoPagoError:
