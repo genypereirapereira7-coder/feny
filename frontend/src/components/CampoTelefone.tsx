@@ -1,8 +1,7 @@
-import { useMutation } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { api } from "../lib/api"
-import { Button, Field, Input } from "./ui"
+import { Field, Input } from "./ui"
 
 interface Resultado {
   formato_valido: boolean
@@ -10,14 +9,22 @@ interface Resultado {
   mensagem: string
 }
 
+/** Espera a digitação parar antes de perguntar. Chamar a cada tecla faria
+ *  uma consulta por caractere — a maioria sobre número ainda incompleto. */
+const ESPERA_MS = 700
+
+/** Abaixo disso o número nem começou a ficar plausível (DDD + 8 dígitos é o
+ *  menor telefone brasileiro), então nem vale gastar a chamada. */
+const MINIMO_DIGITOS = 10
+
 /**
- * Telefone com verificação sob demanda.
+ * Telefone que se verifica sozinho enquanto é digitado.
  *
- * São duas perguntas diferentes, e só a segunda importa de verdade: o formato
- * pega erro de digitação, mas um número perfeitamente válido pode não ter
- * WhatsApp nenhum — e como toda cobrança da Feny sai por lá, isso é cobrança
- * que nunca chega. O botão pergunta ao WhatsApp antes de salvar, em vez de
- * descobrir semanas depois que ninguém pagou.
+ * São duas perguntas, e só a segunda importa de verdade: o formato pega erro
+ * de digitação, mas um número perfeitamente válido pode não ter WhatsApp
+ * nenhum — e como toda cobrança da Feny sai por lá, isso é cobrança que nunca
+ * chega. Quem responde as duas é o backend, pra a regra não viver em dois
+ * lugares e divergir com o tempo.
  */
 export function CampoTelefone({
   valor,
@@ -29,20 +36,41 @@ export function CampoTelefone({
   label?: string
 }) {
   const [resultado, setResultado] = useState<Resultado | null>(null)
+  const [verificando, setVerificando] = useState(false)
+  // Guarda qual número originou a consulta em voo: resposta que chega depois
+  // de o campo mudar está falando de outro número e precisa ser descartada.
+  const emVoo = useRef("")
 
-  const verificar = useMutation({
-    mutationFn: async () => {
-      const resposta = await api.post<Resultado>("/customers/verificar-telefone/", { phone: valor })
-      return resposta.data
-    },
-    onSuccess: (dados) => setResultado(dados),
-    onError: () =>
-      setResultado({
-        formato_valido: false,
-        tem_whatsapp: null,
-        mensagem: "Não foi possível verificar agora.",
-      }),
-  })
+  useEffect(() => {
+    const digitos = valor.replace(/\D/g, "")
+    if (digitos.length < MINIMO_DIGITOS) {
+      setResultado(null)
+      setVerificando(false)
+      return
+    }
+
+    setVerificando(true)
+    const relogio = setTimeout(async () => {
+      emVoo.current = valor
+      try {
+        const { data } = await api.post<Resultado>("/customers/verificar-telefone/", { phone: valor })
+        if (emVoo.current === valor) setResultado(data)
+      } catch {
+        if (emVoo.current === valor) {
+          setResultado({
+            formato_valido: true,
+            tem_whatsapp: null,
+            mensagem: "Não foi possível verificar agora.",
+          })
+        }
+      } finally {
+        if (emVoo.current === valor) setVerificando(false)
+      }
+    }, ESPERA_MS)
+
+    // Digitou de novo antes de dar o tempo: cancela a consulta que ia sair.
+    return () => clearTimeout(relogio)
+  }, [valor])
 
   const cor = !resultado
     ? ""
@@ -52,28 +80,13 @@ export function CampoTelefone({
         ? "text-amber-400"
         : "text-red-400"
 
+  const icone = !resultado ? "" : resultado.tem_whatsapp ? "✓ " : resultado.formato_valido ? "⚠ " : "✕ "
+
   return (
     <Field label={label}>
-      <div className="flex gap-2">
-        <Input
-          value={valor}
-          onChange={(e) => {
-            aoMudar(e.target.value)
-            // Mudou o número: o resultado anterior deixou de valer.
-            setResultado(null)
-          }}
-          placeholder="(69) 99226-4398"
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!valor.trim() || verificar.isPending}
-          onClick={() => verificar.mutate()}
-        >
-          {verificar.isPending ? "Verificando…" : "Verificar"}
-        </Button>
-      </div>
-      {resultado && <p className={`mt-1 text-xs ${cor}`}>{resultado.mensagem}</p>}
+      <Input value={valor} onChange={(e) => aoMudar(e.target.value)} placeholder="(69) 99226-4398" />
+      {verificando && <p className="mt-1 text-xs text-slate-500">Verificando no WhatsApp…</p>}
+      {!verificando && resultado && <p className={`mt-1 text-xs ${cor}`}>{icone}{resultado.mensagem}</p>}
     </Field>
   )
 }
