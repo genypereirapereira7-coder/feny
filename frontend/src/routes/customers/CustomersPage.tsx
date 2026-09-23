@@ -18,6 +18,7 @@ import {
   Th,
   Tr,
 } from "../../components/ui"
+import { CampoTelefone } from "../../components/CampoTelefone"
 import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
@@ -297,9 +298,7 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
         <Field label="E-mail">
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <Field label="Telefone">
-          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(11) 99999-9999" />
-        </Field>
+        <CampoTelefone valor={phone} aoMudar={setPhone} />
         <Field label="Forma de pagamento preferida">
           <Select value={preferredPaymentMethod} onChange={(e) => setPreferredPaymentMethod(e.target.value as PaymentMethod)}>
             <option value="PIX">Pix (copia e cola)</option>

@@ -6,6 +6,7 @@ from apps.customers.models import BillingType, Customer, CustomerContact, Custom
 from apps.finance.models import SubscriptionStatus
 from apps.finance.models.recurring import RecurrenceType
 from apps.customers.validators import somente_digitos, validar_cnpj, validar_cpf
+from apps.leads.validators import telefone_valido
 
 
 class CustomerContactSerializer(serializers.ModelSerializer):
@@ -102,6 +103,17 @@ class CustomerSerializer(serializers.ModelSerializer):
 
         self._validar_recorrencia(attrs)
         return attrs
+
+    def validate_phone(self, valor):
+        """Telefone é por onde a cobrança sai. Número mal digitado aqui vira
+        cobrança que nunca chega — e o erro só apareceria semanas depois,
+        quando ninguém pagou. Reaproveita o mesmo validador que o formulário
+        do site usa nos leads (DDD real, celular começando com 9)."""
+        if valor and not telefone_valido(valor):
+            raise serializers.ValidationError(
+                "Telefone inválido. Use DDD + número, como (69) 99226-4398."
+            )
+        return valor
 
     def _validar_recorrencia(self, attrs):
         """Cliente recorrente precisa de valor e vencimento — mas só cobra isso

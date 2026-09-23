@@ -1,7 +1,12 @@
 from django.db.models import ProtectedError
 from rest_framework import filters, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from apps.leads.validators import telefone_valido
+from apps.whatsapp import client as whatsapp_client
+from apps.whatsapp.exceptions import EvolutionApiError
 
 from apps.customers import services as customer_services
 from apps.customers.api.serializers import CustomerContactSerializer, CustomerSerializer
@@ -22,6 +27,50 @@ class CustomerViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @action(detail=False, methods=["post"], url_path="verificar-telefone")
+    def verificar_telefone(self, request):
+        """Diz se o telefone é válido e se ele tem WhatsApp de verdade.
+
+        São duas perguntas diferentes: o formato pega erro de digitação na
+        hora, sem rede; a existência no WhatsApp é o que decide se a cobrança
+        vai chegar. Um número pode passar no formato e não ter conta nenhuma —
+        e aí a cobrança some no silêncio, que é o pior dos casos.
+
+        `detail=False` porque a verificação acontece enquanto o cliente ainda
+        está sendo digitado, antes de existir no banco.
+        """
+        telefone = str(request.data.get("phone", "")).strip()
+        if not telefone:
+            return Response({"detail": "Informe um telefone."}, status=400)
+
+        if not telefone_valido(telefone):
+            return Response({
+                "formato_valido": False,
+                "tem_whatsapp": None,
+                "mensagem": "Número inválido. Use DDD + número, como (69) 99226-4398.",
+            })
+
+        try:
+            tem = whatsapp_client.numero_tem_whatsapp(telefone)
+        except EvolutionApiError as exc:
+            # Sem WhatsApp configurado não dá pra afirmar nada — dizer "não
+            # tem" seria mentir. O formato já foi validado e isso vale.
+            return Response({
+                "formato_valido": True,
+                "tem_whatsapp": None,
+                "mensagem": f"Formato válido, mas não deu pra conferir no WhatsApp: {exc}",
+            })
+
+        return Response({
+            "formato_valido": True,
+            "tem_whatsapp": tem,
+            "mensagem": (
+                "Número válido e com WhatsApp ativo."
+                if tem
+                else "O número é válido, mas não tem WhatsApp — a cobrança não vai chegar."
+            ),
+        })
 
     def destroy(self, request, *args, **kwargs):
         """Apagar cliente com cobrança/projeto ligado estoura `ProtectedError`

@@ -30,7 +30,9 @@ class CustomerPermission(BasePermission):
         if not (user and user.is_authenticated):
             return False
 
-        if view.action in ("list", "retrieve"):
+        # `verificar_telefone` entra aqui: é consulta, não altera nada — e é
+        # usada enquanto o cadastro ainda está sendo digitado.
+        if view.action in ("list", "retrieve", "verificar_telefone"):
             return True
         if view.action == "create":
             return user.role in _PODE_CRIAR

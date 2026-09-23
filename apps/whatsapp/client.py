@@ -57,6 +57,34 @@ def _configuracao() -> tuple[str, str, str]:
     return base_url, api_key, instance
 
 
+def numero_tem_whatsapp(numero: str) -> bool:
+    """Pergunta ao WhatsApp, pela Evolution, se o número existe de verdade.
+
+    Validar formato só pega erro de digitação grosseiro: "(69) 99226-4398" é
+    um número perfeitamente válido que pode não ter WhatsApp nenhum. Como toda
+    a cobrança da Feny sai por WhatsApp, número sem conta é cobrança que nunca
+    chega — e antes esse erro só aparecia depois, no silêncio.
+    """
+    base_url, api_key, instance = _configuracao()
+    try:
+        resposta = requests.post(
+            f"{base_url}/chat/whatsappNumbers/{instance}",
+            json={"numbers": [normalizar_numero(numero)]},
+            headers={"apikey": api_key, "Content-Type": "application/json"},
+            timeout=_TIMEOUT_SEGUNDOS,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise EvolutionApiError(f"Falha de rede ao verificar o número {numero}: {exc}") from exc
+
+    if not resposta.ok:
+        raise EvolutionApiError(f"Evolution API recusou a verificação: {resposta.status_code} {resposta.text}")
+
+    dados = resposta.json()
+    if not isinstance(dados, list) or not dados:
+        return False
+    return bool(dados[0].get("exists"))
+
+
 def send_text(numero: str, texto: str) -> dict:
     base_url, api_key, instance = _configuracao()
 
