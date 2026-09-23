@@ -108,7 +108,8 @@ type CategoriaStatus = "sucesso" | "espera" | "erro" | "neutro"
 const CATEGORIA_POR_STATUS: Record<string, CategoriaStatus> = {
   APPROVED: "sucesso",
   PAID: "sucesso",
-  SENT: "sucesso",
+  SENT: "espera",
+  SIGNED: "sucesso",
   ACCEPTED: "sucesso",
   DELIVERED: "sucesso",
   ACTIVE: "sucesso",
@@ -186,9 +187,10 @@ export const ROTULO_POR_STATUS: Record<string, string> = {
   // Assinaturas / clientes
   ACTIVE: "ativa",
   PAUSED: "pausada",
-  // Orçamentos
+  // Orçamentos e contratos (o contrato usa rótulo próprio, ver PainelContrato)
   DRAFT: "rascunho",
   SENT: "enviado",
+  SIGNED: "assinado",
   REJECTED: "recusado",
   // Notificações
   PROCESSED: "processada",

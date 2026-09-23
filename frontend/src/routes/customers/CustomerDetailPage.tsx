@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { PAINEL } from "../../lib/rotas"
 import { DocumentsPanel } from "../../components/DocumentsPanel"
+import { PainelContrato } from "../../components/PainelContrato"
 import {
   Button,
   Card,
@@ -29,7 +30,7 @@ import { extrairMensagemErro, useToast } from "../../lib/toast"
 import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, Project, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<string, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
-type Aba = "resumo" | "projetos" | "financeiro" | "documentos"
+type Aba = "resumo" | "projetos" | "financeiro" | "contrato" | "documentos"
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -83,6 +84,7 @@ export function CustomerDetailPage() {
     { id: "resumo", label: "Resumo" },
     { id: "projetos", label: "Projetos" },
     ...(vePainelFinanceiro ? ([{ id: "financeiro", label: "Financeiro" }] as const) : []),
+    { id: "contrato", label: "Contrato" },
     { id: "documentos", label: "Documentos" },
   ]
 
@@ -140,6 +142,7 @@ export function CustomerDetailPage() {
       {aba === "resumo" && <AbaResumo cliente={cliente} />}
       {aba === "projetos" && <AbaProjetos customerId={cliente.id} />}
       {aba === "financeiro" && vePainelFinanceiro && <AbaFinanceiro cliente={cliente} />}
+      {aba === "contrato" && <PainelContrato customerId={cliente.id} />}
       {aba === "documentos" && <DocumentsPanel customerId={cliente.id} />}
 
       {editando && <EditarClienteModal cliente={cliente} onClose={() => setEditando(false)} />}

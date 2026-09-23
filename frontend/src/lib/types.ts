@@ -328,3 +328,34 @@ export interface ContatoPublico {
   message: string
   website: string
 }
+
+// --- contracts (apps/contracts) ---
+
+export type ContractStatus = "DRAFT" | "SENT" | "SIGNED" | "CANCELLED"
+
+export interface Contract {
+  id: string
+  number: string
+  status: ContractStatus
+  customer: string
+  customer_name: string
+  project: string | null
+  objeto: string
+  total_amount: string | null
+  condicoes_pagamento: string
+  prazo_dias: number
+  garantia_dias: number
+  multa_atraso_percent: string
+  juros_mes_percent: string
+  suspensao_dias: number
+  propriedade_codigo: "CLIENT" | "FENY_LICENSE"
+  body: string
+  signing_url: string
+  sent_at: string | null
+  signed_at: string | null
+  signer_name: string
+  signer_document: string
+  signer_ip: string | null
+  content_hash: string
+  created_at: string
+}

@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "apps.quotations",
     "apps.projects",
     "apps.finance",
+    "apps.contracts",
     "apps.support",
     "apps.mercadopago",
     "apps.notifications",
@@ -285,3 +286,13 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
+
+
+# --- Dados da Feny que aparecem no contrato (apps/contracts/texto.py).
+# Ficam vazios até serem informados: o contrato marca cada lacuna com
+# "[PREENCHER: ...]" bem visível, o que é melhor do que inventar um dado
+# jurídico ou mandar contrato com campo em branco sem ninguém notar.
+FENY_RAZAO_SOCIAL = env("FENY_RAZAO_SOCIAL", default="")
+FENY_CNPJ = env("FENY_CNPJ", default="")
+FENY_ENDERECO = env("FENY_ENDERECO", default="")
+FENY_COMARCA = env("FENY_COMARCA", default="")

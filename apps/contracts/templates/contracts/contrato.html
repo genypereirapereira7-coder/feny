@@ -1,0 +1,109 @@
+{% load contratos %}<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{# Documento privado por link: não pode aparecer em busca. #}
+<meta name="robots" content="noindex, nofollow">
+<title>{{ contrato.number }} — {{ contrato.customer.legal_name }}</title>
+<style>
+  :root { --tinta:#1a1a1a; --suave:#666; --linha:#ddd; --destaque:#1d4ed8; --ok:#047857; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 16px 64px; background:#f5f5f4; color:var(--tinta);
+         font:16px/1.65 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .folha { max-width:760px; margin:0 auto; background:#fff; padding:48px 56px;
+           border:1px solid var(--linha); border-radius:4px; }
+  h1 { font-size:20px; line-height:1.35; margin:0 0 4px; }
+  .sub { color:var(--suave); font-size:14px; margin-bottom:32px; }
+  .clausula { font-size:15px; font-weight:700; margin:28px 0 8px; text-transform:uppercase;
+              letter-spacing:.03em; }
+  p { margin:0 0 12px; text-align:justify; }
+  .selo { margin:32px 0 0; padding:20px 24px; border:2px solid var(--ok); border-radius:6px;
+          background:#ecfdf5; }
+  .selo h2 { margin:0 0 12px; font-size:15px; color:var(--ok); text-transform:uppercase;
+             letter-spacing:.04em; }
+  .selo dl { margin:0; display:grid; grid-template-columns:150px 1fr; gap:6px 16px; font-size:14px; }
+  .selo dt { color:var(--suave); }
+  .selo dd { margin:0; word-break:break-all; }
+  form { margin:32px 0 0; padding:24px; border:2px solid var(--destaque); border-radius:6px;
+         background:#eff6ff; }
+  form h2 { margin:0 0 6px; font-size:16px; }
+  form .ajuda { margin:0 0 20px; font-size:14px; color:var(--suave); }
+  label { display:block; font-size:14px; font-weight:600; margin:0 0 6px; }
+  input[type=text] { width:100%; padding:12px 14px; font-size:16px; border:1px solid #9ca3af;
+                     border-radius:4px; background:#fff; margin-bottom:16px; }
+  .aceite { display:flex; gap:10px; align-items:flex-start; margin-bottom:20px; font-size:14px;
+            font-weight:400; }
+  .aceite input { margin-top:3px; width:18px; height:18px; flex-shrink:0; }
+  button { width:100%; padding:15px; font-size:16px; font-weight:700; color:#fff;
+           background:var(--destaque); border:0; border-radius:4px; cursor:pointer; }
+  .erro { margin:0 0 16px; padding:12px 14px; border-radius:4px; background:#fef2f2;
+          color:#b91c1c; font-size:14px; }
+  .rodape { max-width:760px; margin:20px auto 0; font-size:13px; color:var(--suave);
+            text-align:center; }
+  .imprimir { background:none; border:1px solid var(--linha); color:var(--suave); width:auto;
+              padding:8px 16px; font-size:14px; font-weight:400; }
+  @media (max-width:640px) { .folha { padding:28px 20px; } .selo dl { grid-template-columns:1fr; gap:2px 0; } }
+  @media print {
+    body { background:#fff; padding:0; }
+    .folha { border:0; padding:0; max-width:none; }
+    form, .rodape, .imprimir { display:none !important; }
+  }
+</style>
+</head>
+<body>
+<article class="folha">
+  {{ contrato.body|contrato_formatado }}
+
+  {% if contrato.assinado %}
+    <div class="selo">
+      <h2>✓ Assinado eletronicamente</h2>
+      <dl>
+        <dt>Assinado por</dt><dd>{{ contrato.signer_name }}</dd>
+        <dt>CPF</dt><dd>{{ contrato.signer_document|cpf }}</dd>
+        <dt>Data e hora</dt><dd>{{ contrato.signed_at|date:"d/m/Y \à\s H:i:s" }} (horário de Brasília)</dd>
+        <dt>Endereço IP</dt><dd>{{ contrato.signer_ip|default:"não registrado" }}</dd>
+        <dt>Dispositivo</dt><dd>{{ contrato.signer_user_agent|default:"não registrado" }}</dd>
+        <dt>Verificação</dt><dd>SHA-256 {{ contrato.content_hash }}</dd>
+      </dl>
+      <p style="margin:16px 0 0; font-size:13px; color:#555;">
+        Assinatura eletrônica nos termos do art. 10, §2º, da MP 2.200-2/2001 e da Lei 14.063/2020,
+        conforme a Cláusula 11ª acima. O código de verificação acima identifica de forma única o
+        texto assinado: qualquer alteração, ainda que de um único caractere, produz um código
+        diferente.
+      </p>
+    </div>
+  {% endif %}
+</article>
+
+{% if not contrato.assinado %}
+<form method="post" action="{% url 'contrato-assinar' contrato.signing_token %}" class="folha" style="max-width:760px;margin:20px auto 0;">
+  {% csrf_token %}
+  <h2>Assinar este contrato</h2>
+  <p class="ajuda">Confirme seus dados para assinar. A assinatura fica registrada com data, hora e
+    identificação do seu dispositivo.</p>
+
+  {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+
+  <label for="nome">Seu nome completo</label>
+  <input type="text" id="nome" name="nome" value="{{ nome|default:'' }}" autocomplete="name" required>
+
+  <label for="documento">Seu CPF</label>
+  <input type="text" id="documento" name="documento" value="{{ documento|default:'' }}"
+         inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" required>
+
+  <label class="aceite">
+    <input type="checkbox" name="aceite">
+    <span>Li o contrato acima, estou de acordo com todas as cláusulas e reconheço esta
+      assinatura eletrônica como válida, equiparada à minha assinatura de próprio punho.</span>
+  </label>
+
+  <button type="submit">Assinar contrato</button>
+</form>
+{% endif %}
+
+<p class="rodape">
+  <button class="imprimir" onclick="window.print()">Imprimir ou salvar em PDF</button>
+</p>
+</body>
+</html>

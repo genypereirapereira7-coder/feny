@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/v1/", include("apps.quotations.api.urls")),
     path("api/v1/", include("apps.projects.api.urls")),
     path("api/v1/finance/", include("apps.finance.api.urls")),
+    path("api/v1/", include("apps.contracts.api.urls")),
     path("api/v1/support/", include("apps.support.api.urls")),
     path("api/v1/audit/", include("apps.audit.api.urls")),
     path("api/v1/settings/", include("apps.core.api.urls")),
@@ -28,6 +29,10 @@ urlpatterns = [
     path("api/v1/webhook-ia/", webhook_whatsapp_ia, name="webhook-whatsapp-ia"),
     # Fora do /api/v1/ de propósito — webhook de provedor externo (ARCHITECTURE.md §12).
     path("api/webhooks/mercadopago/", MercadoPagoWebhookView.as_view(), name="mercadopago-webhook"),
+    # Página pública de assinatura. Fora do SPA porque é documento jurídico:
+    # o que o cliente lê tem que vir do servidor, exatamente como está
+    # guardado, sem depender de JavaScript. Precisa vir antes do catch-all.
+    path("", include("apps.contracts.urls")),
 ]
 
 if settings.DEBUG:
