@@ -3,6 +3,7 @@ from rest_framework import filters, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.customers import services as customer_services
 from apps.customers.api.serializers import CustomerContactSerializer, CustomerSerializer
 from apps.customers.models import Customer, CustomerContact
 from apps.customers.permissions import CustomerPermission
@@ -25,7 +26,18 @@ class CustomerViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         """Apagar cliente com cobrança/projeto ligado estoura `ProtectedError`
         lá no banco e viraria um 500 sem explicação. Aqui vira um 400 que diz
-        o que fazer — desativar a cobrança, que é quase sempre a intenção."""
+        o que fazer.
+
+        Com `?force=true` a exclusão leva junto cobranças, pagamentos,
+        recorrências, projetos e orçamentos do cliente. É a saída pra limpar
+        base de teste — a tela só chama isso depois de uma segunda
+        confirmação, porque apaga o histórico financeiro junto.
+        """
+        forcar = str(request.query_params.get("force", "")).lower() in ("1", "true", "sim")
+        if forcar:
+            apagados = customer_services.excluir_com_vinculos(self.get_object())
+            return Response({"detail": "Cliente excluído.", "apagados": apagados}, status=200)
+
         try:
             return super().destroy(request, *args, **kwargs)
         except ProtectedError:
@@ -34,7 +46,8 @@ class CustomerViewSet(viewsets.ModelViewSet):
                     "detail": (
                         "Este cliente tem cobranças ou projetos ligados a ele e não pode ser apagado. "
                         "Desative a cobrança dele em vez de apagar."
-                    )
+                    ),
+                    "pode_forcar": True,
                 },
                 status=400,
             )

@@ -41,7 +41,25 @@ export function CustomersPage() {
   // Excluir direto da lista: é o caminho pra limpar vários clientes sem
   // abrir a ficha de cada um. O backend recusa quem tem cobrança ligada.
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/customers/${id}/`),
+    mutationFn: async (id: string) => {
+      try {
+        return await api.delete(`/customers/${id}/`)
+      } catch (erro) {
+        // O backend protege cliente com cobrança. Se for esse o caso, ele
+        // avisa `pode_forcar` — aí perguntamos de novo, deixando claro que
+        // o histórico financeiro vai junto, e só então forçamos.
+        const dados = (erro as { response?: { data?: { pode_forcar?: boolean } } })?.response?.data
+        if (
+          dados?.pode_forcar &&
+          window.confirm(
+            "Este cliente tem cobranças registradas.\n\nExcluir o cliente E todo o histórico de cobrança dele? Isso não tem volta.",
+          )
+        ) {
+          return await api.delete(`/customers/${id}/?force=true`)
+        }
+        throw erro
+      }
+    },
     onSuccess: () => {
       queryClientLista.invalidateQueries({ queryKey: ["customers"] })
       toastLista.success("Cliente excluído.")

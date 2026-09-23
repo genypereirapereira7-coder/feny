@@ -41,7 +41,22 @@ export function CustomerDetailPage() {
   // Apagar é definitivo: só sai daqui com confirmação, e o backend ainda
   // recusa se houver cobrança/projeto ligado (aí a saída é desativar).
   const apagar = useMutation({
-    mutationFn: () => api.delete(`/customers/${id}/`),
+    mutationFn: async () => {
+      try {
+        return await api.delete(`/customers/${id}/`)
+      } catch (erro) {
+        const dados = (erro as { response?: { data?: { pode_forcar?: boolean } } })?.response?.data
+        if (
+          dados?.pode_forcar &&
+          window.confirm(
+            "Este cliente tem cobranças registradas.\n\nExcluir o cliente E todo o histórico de cobrança dele? Isso não tem volta.",
+          )
+        ) {
+          return await api.delete(`/customers/${id}/?force=true`)
+        }
+        throw erro
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customers"] })
       toast.success("Cliente apagado.")
