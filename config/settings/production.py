@@ -24,6 +24,14 @@ RAILWAY_PUBLIC_DOMAIN = env("RAILWAY_PUBLIC_DOMAIN", default="")
 if RAILWAY_PUBLIC_DOMAIN:
     CSRF_TRUSTED_ORIGINS.append(f"https://{RAILWAY_PUBLIC_DOMAIN}")
 
+# O Mercado Pago precisa de um endereço público pra avisar do pagamento.
+# Derivado do domínio que o próprio Railway injeta — assim não há URL fixa no
+# código, e se o domínio mudar o aviso acompanha. Uma variável explícita
+# (`MERCADOPAGO_NOTIFICATION_URL`) continua tendo prioridade, pra domínio
+# próprio.
+if not MERCADOPAGO_NOTIFICATION_URL and RAILWAY_PUBLIC_DOMAIN:  # noqa: F405
+    MERCADOPAGO_NOTIFICATION_URL = f"https://{RAILWAY_PUBLIC_DOMAIN}/api/webhooks/mercadopago/"
+
 SECURE_SSL_REDIRECT = True
 SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True

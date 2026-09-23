@@ -240,6 +240,11 @@ MERCADOPAGO_BASE_URL = env("MERCADOPAGO_BASE_URL", default="https://api.mercadop
 # logo abaixo — o webhook nunca dá baixa financeira só porque a assinatura bateu.
 MERCADOPAGO_WEBHOOK_SECRET = env("MERCADOPAGO_WEBHOOK_SECRET", default="")
 
+# Para onde o Mercado Pago avisa que o cliente pagou. Sem isso a cobrança é
+# paga e o sistema nunca fica sabendo — fica "Pendente" pra sempre. Em
+# produção é derivada do domínio do Railway (ver settings/production.py).
+MERCADOPAGO_NOTIFICATION_URL = env("MERCADOPAGO_NOTIFICATION_URL", default="")
+
 # Agente de IA do WhatsApp (Typebot). Segredo combinado, conferido no cabeçalho
 # `X-Webhook-Token` por `apps.leads.views.webhook_whatsapp_ia`. Sem ele o
 # webhook recusa tudo, de propósito: é uma porta aberta pra internet que

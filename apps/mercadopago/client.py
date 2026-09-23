@@ -29,6 +29,8 @@ def create_preference(*, external_reference: str, description: str, amount, back
         "external_reference": external_reference,
         "items": [{"title": description, "quantity": 1, "unit_price": float(amount), "currency_id": "BRL"}],
     }
+    if settings.MERCADOPAGO_NOTIFICATION_URL:
+        corpo["notification_url"] = settings.MERCADOPAGO_NOTIFICATION_URL
     if back_urls:
         corpo["back_urls"] = back_urls
 
@@ -62,6 +64,8 @@ def create_pix_payment(*, external_reference: str, description: str, amount, pay
         "external_reference": external_reference,
         "payer": {"email": payer_email},
     }
+    if settings.MERCADOPAGO_NOTIFICATION_URL:
+        corpo["notification_url"] = settings.MERCADOPAGO_NOTIFICATION_URL
     cabecalhos = {**_headers(), "X-Idempotency-Key": external_reference}
     try:
         resposta = requests.post(
