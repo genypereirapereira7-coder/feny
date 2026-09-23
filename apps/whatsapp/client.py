@@ -17,14 +17,35 @@ from django.conf import settings
 from apps.whatsapp.exceptions import EvolutionApiError
 
 _TIMEOUT_SEGUNDOS = 10
+_DDI_BRASIL = "55"
 
 
 def _somente_digitos(numero: str) -> str:
     return re.sub(r"\D", "", numero)
 
 
+def normalizar_numero(numero: str) -> str:
+    """Põe o código do país no telefone antes de mandar pra Evolution.
+
+    O cadastro guarda o telefone como a pessoa digitou — "(69) 99226-4398"
+    vira 11 dígitos. O WhatsApp exige o número internacional, e sem o `55` na
+    frente ele não resolve o destinatário: a mensagem não chega e a Evolution
+    **não devolve erro**, o que faz o envio parecer bem-sucedido e some sem
+    deixar rastro. Esse silêncio é o que torna a falha difícil de achar.
+
+    - 10 ou 11 dígitos: DDD + número do Brasil, falta o DDI.
+    - 12 ou 13 começando com 55: já está internacional.
+    - Qualquer outro tamanho: devolve como está — pode ser um número de fora,
+      e inventar prefixo seria pior do que deixar passar.
+    """
+    digitos = _somente_digitos(numero)
+    if len(digitos) in (10, 11):
+        return _DDI_BRASIL + digitos
+    return digitos
+
+
 def _montar_corpo(numero: str, texto: str) -> dict:
-    return {"number": _somente_digitos(numero), "text": texto}
+    return {"number": normalizar_numero(numero), "text": texto}
 
 
 def _configuracao() -> tuple[str, str, str]:
