@@ -305,9 +305,12 @@ function AbaResumo({ cliente }: { cliente: Customer }) {
             <dt className="text-slate-500">Telefone</dt>
             <dd className="text-slate-200">{cliente.phone || "—"}</dd>
           </div>
+          {/* O cliente escolhe Pix, boleto ou cartão na própria tela de
+              pagamento, então o cadastro não guarda mais essa preferência —
+              mostrar uma aqui seria informação inventada. */}
           <div className="flex justify-between">
-            <dt className="text-slate-500">Pagamento preferido</dt>
-            <dd className="text-slate-200">{cliente.preferred_payment_method === "BOLETO" ? "Boleto" : "Cartão"}</dd>
+            <dt className="text-slate-500">Forma de pagamento</dt>
+            <dd className="text-slate-200">O cliente escolhe no link</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-slate-500">Cliente desde</dt>
