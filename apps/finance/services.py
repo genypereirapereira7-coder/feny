@@ -85,24 +85,18 @@ def _emitir_no_mercadopago(charge) -> dict:
     fica guardado na cobrança e aparece no botão "copiar Pix" da tela, pra
     quando alguém pedir o código direto.
     """
-    tem_email = bool((charge.customer.email or "").strip())
-
-    if not tem_email:
-        # Sem e-mail no cadastro, o checkout pararia pra pedir um — e campo a
-        # mais no caminho é cobrança que não se paga na hora. O link do Pix
-        # abre direto no QR Code, sem pedir nada. Só Pix, mas sem atrito.
+    # Pix vai pelo caminho curto. O link do Pix abre **direto no QR Code**,
+    # com botão de copiar — nada entre a pessoa e o pagamento.
+    #
+    # O checkout completo, mesmo com o pagador já preenchido, ainda passa por
+    # uma tela de "Revise o seu pagamento" e exige tocar em "Criar Pix" antes
+    # de mostrar o código. São dois passos a mais para quem já decidiu pagar,
+    # e cada passo é uma chance de deixar pra depois.
+    if charge.payment_method == PaymentMethod.PIX:
         return mercadopago_adapter.create_charge_pix(charge)
 
-    emissao = mercadopago_adapter.create_charge_preference(charge)
-    if charge.payment_method == PaymentMethod.PIX:
-        try:
-            pix = mercadopago_adapter.create_charge_pix(charge)
-        except MercadoPagoError:
-            # O link já saiu; ficar sem o código não é motivo pra falhar a
-            # emissão inteira.
-            return emissao
-        emissao["pix_copy_paste"] = pix.get("pix_copy_paste", "")
-    return emissao
+    # Cartão e boleto só existem dentro do checkout, então aí ele se justifica.
+    return mercadopago_adapter.create_charge_preference(charge)
 
 
 def send_charge_whatsapp(charge):
@@ -198,11 +192,18 @@ def montar_mensagem_da_cobranca(charge) -> str:
     # O link vem primeiro: o cliente toca e paga, e na p\u00e1gina escolhe Pix,
     # cart\u00e3o ou boleto. Mandar o copia-e-cola de 150 caracteres no corpo da
     # mensagem obriga a pessoa a selecionar o texto certo no celular.
-    if charge.payment_link:
+    if charge.payment_link and charge.pix_copy_paste:
+        # Link do Pix: abre no QR Code j\u00e1 pronto, com bot\u00e3o de copiar.
+        pagamento = (
+            "\U0001F517 *Para pagar por Pix, \u00e9 s\u00f3 tocar no link:*\n"
+            f"{charge.payment_link}\n\n"
+            "Ele abre direto no QR Code, com bot\u00e3o de copiar o c\u00f3digo."
+        )
+    elif charge.payment_link:
         pagamento = (
             "\U0001F517 *Para pagar, \u00e9 s\u00f3 tocar no link abaixo:*\n"
             f"{charge.payment_link}\n\n"
-            "Na p\u00e1gina voc\u00ea escolhe Pix, cart\u00e3o ou boleto."
+            "Na p\u00e1gina voc\u00ea escolhe cart\u00e3o ou boleto."
         )
     elif charge.pix_copy_paste:
         pagamento = (
