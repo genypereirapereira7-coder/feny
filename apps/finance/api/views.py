@@ -74,6 +74,20 @@ class ChargeViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.G
         charge = services.issue_charge(self.get_object(), request.user)
         return Response(self.get_serializer(charge).data)
 
+    @action(detail=False, methods=["post"], url_path="conferir-pagamentos")
+    def conferir_pagamentos(self, request):
+        """Pergunta ao Mercado Pago quais pendências já foram pagas.
+
+        O webhook já faz isso sozinho quando chega. Este botão é pra quando
+        ele não chega: o cliente diz que pagou, a tela ainda mostra pendente,
+        e alguém precisa resolver agora — sem esperar a conferência da noite.
+        """
+        resultado = services.reconciliar_pagamentos(request.user)
+        return Response({
+            "conferidas": resultado["consultadas"],
+            "confirmadas": resultado["confirmadas"],
+        })
+
     @action(detail=True, methods=["post"], url_path="send-whatsapp")
     def send_whatsapp(self, request, pk=None):
         """Dispara a cobrança no WhatsApp do cliente (botão do fluxo Fixo 30/70

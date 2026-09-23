@@ -10,13 +10,14 @@ import {
   Input,
   Modal,
   PageHeader,
+  ROTULO_POR_STATUS,
   Select,
   Spinner,
   StatusBadge,
   Table,
+  Td,
   Textarea,
   Th,
-  Td,
   Tr,
 } from "../../components/ui"
 import { api } from "../../lib/api"
@@ -88,7 +89,7 @@ export function ProjectsPage() {
           <option value="">Todos os status</option>
           {TODOS_STATUS.map((status) => (
             <option key={status} value={status}>
-              {status.replaceAll("_", " ")}
+              {ROTULO_POR_STATUS[status] ?? status}
             </option>
           ))}
         </Select>

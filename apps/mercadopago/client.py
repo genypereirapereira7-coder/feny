@@ -87,6 +87,28 @@ def create_pix_payment(*, external_reference: str, description: str, amount, pay
     return resposta.json()
 
 
+def search_payments(external_reference: str) -> list[dict]:
+    """Procura no Mercado Pago os pagamentos de uma cobrança nossa.
+
+    Existe porque webhook não é garantia: ele pode não chegar, chegar fora de
+    ordem ou falhar no meio. Depender só do aviso é deixar dinheiro que
+    entrou aparecendo como "não pago" — e o cliente sendo cobrado de novo.
+    Perguntar direto é a rede de segurança.
+    """
+    try:
+        resposta = requests.get(
+            f"{settings.MERCADOPAGO_BASE_URL}/v1/payments/search",
+            params={"external_reference": external_reference},
+            headers=_headers(), timeout=_TIMEOUT_SEGUNDOS,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise MercadoPagoError(f"Falha de rede ao procurar pagamentos de {external_reference}: {exc}") from exc
+
+    if not resposta.ok:
+        raise MercadoPagoError(f"Mercado Pago recusou a busca: {resposta.status_code} {resposta.text}")
+    return resposta.json().get("results", [])
+
+
 def get_payment(payment_id: str) -> dict:
     """GET /v1/payments/{id} — a única fonte de verdade sobre o status real
     de um pagamento; o webhook nunca confia no que o payload dele mesmo diz."""

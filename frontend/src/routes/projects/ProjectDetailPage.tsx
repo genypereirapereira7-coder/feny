@@ -5,7 +5,19 @@ import { useNavigate, useParams } from "react-router-dom"
 import { PAINEL } from "../../lib/rotas"
 import { DocumentsPanel } from "../../components/DocumentsPanel"
 import { ProjectTimeline } from "../../components/ProjectTimeline"
-import { Button, Card, EmptyState, ErrorState, Spinner, StatusBadge, Table, Td, Th, Tr } from "../../components/ui"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  ROTULO_TIPO_COBRANCA,
+  Spinner,
+  StatusBadge,
+  Table,
+  Td,
+  Th,
+  Tr,
+} from "../../components/ui"
 import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
@@ -174,7 +186,7 @@ function AbaFinanceiro({ projectId }: { projectId: string }) {
           <tbody>
             {data.results.map((cobranca) => (
               <Tr key={cobranca.id}>
-                <Td>{cobranca.charge_type}</Td>
+                <Td>{ROTULO_TIPO_COBRANCA[cobranca.charge_type] ?? cobranca.charge_type}</Td>
                 <Td className="font-medium text-slate-100">{formatBRL(cobranca.amount)}</Td>
                 <Td>{cobranca.due_date}</Td>
                 <Td>

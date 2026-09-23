@@ -157,9 +157,85 @@ function IconeStatus({ categoria }: { categoria: CategoriaStatus }) {
   return <Circle size={tamanho} />
 }
 
-/** `label` cobre o caso em que a tela já tem o nome do status em português
- * (ex.: Leads) — sem ele, o padrão continua sendo o código cru do backend,
- * como nas telas antigas. */
+/** O banco guarda os status em inglês (é o vocabulário do código, e mudar
+ * isso quebraria migrações e integração). A tela é outra coisa: quem usa o
+ * sistema trabalha em português, e "OVERDUE" não diz nada pra quem precisa
+ * agir. A tradução mora aqui, num lugar só, pra nenhuma tela reinventar o
+ * nome do mesmo estado. */
+export const ROTULO_POR_STATUS: Record<string, string> = {
+  // Cobranças
+  PENDING: "aguardando pagamento",
+  PROCESSING: "processando",
+  PAID: "pago",
+  OVERDUE: "vencida",
+  CANCELLED: "cancelada",
+  FAILED: "falhou",
+  // Projetos
+  PENDING_APPROVAL: "aguardando aprovação",
+  APPROVED: "aprovado",
+  AWAITING_INITIAL_PAYMENT: "aguardando sinal",
+  INITIAL_PAYMENT_CONFIRMED: "sinal pago",
+  IN_DEVELOPMENT: "em desenvolvimento",
+  DEVELOPMENT_COMPLETED: "desenvolvimento concluído",
+  AWAITING_CLIENT_ACCEPTANCE: "aguardando aceite do cliente",
+  ACCEPTED: "aceito pelo cliente",
+  AWAITING_FINAL_PAYMENT: "aguardando saldo",
+  FINAL_PAYMENT_CONFIRMED: "saldo pago",
+  DELIVERED: "entregue",
+  MAINTENANCE: "em manutenção",
+  // Assinaturas / clientes
+  ACTIVE: "ativa",
+  PAUSED: "pausada",
+  // Orçamentos
+  DRAFT: "rascunho",
+  SENT: "enviado",
+  REJECTED: "recusado",
+  // Notificações
+  PROCESSED: "processada",
+  IGNORED: "ignorada",
+  RECEIVED: "recebida",
+  // Chamados
+  OPEN: "aberto",
+  IN_PROGRESS: "em andamento",
+  RESOLVED: "resolvido",
+  // Leads do site
+  NEW: "novo",
+  CONTACTED: "em contato",
+  QUALIFIED: "qualificado",
+  CONVERTED: "convertido",
+  DISCARDED: "descartado",
+}
+
+/** Tipo de cobrança em português. "Sinal" e "saldo" são as palavras que o
+ * cliente ouve ao telefone — usar as mesmas na tela evita ter que traduzir
+ * de cabeça no meio de uma conversa de cobrança. */
+export const ROTULO_TIPO_COBRANCA: Record<string, string> = {
+  INITIAL: "Sinal (30%)",
+  FINAL: "Saldo (70%)",
+  RECURRING: "Mensalidade",
+  SCOPE_CHANGE: "Alteração de escopo",
+}
+
+/** Forma de pagamento. As chaves minúsculas vêm do Mercado Pago (é o que ele
+ * devolve em `payment_method_id`), as maiúsculas são as nossas — as duas
+ * aparecem na mesma tela, então moram na mesma tabela. */
+export const ROTULO_FORMA_PAGAMENTO: Record<string, string> = {
+  PIX: "Pix",
+  BOLETO: "Boleto",
+  CREDIT_CARD: "Cartão de crédito",
+  pix: "Pix",
+  bolbradesco: "Boleto",
+  credit_card: "Cartão de crédito",
+  debit_card: "Cartão de débito",
+  account_money: "Saldo Mercado Pago",
+}
+
+export function rotuloFormaPagamento(codigo: string): string {
+  return ROTULO_FORMA_PAGAMENTO[codigo] ?? codigo
+}
+
+/** `label` só é necessário quando a tela quer um nome diferente do padrão —
+ * o normal é não passar nada e receber o português da tabela acima. */
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const categoria = CATEGORIA_POR_STATUS[status] ?? "neutro"
   return (
@@ -167,7 +243,7 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${ESTILO_POR_CATEGORIA[categoria]}`}
     >
       <IconeStatus categoria={categoria} />
-      {label ?? status.replaceAll("_", " ").toLowerCase()}
+      {label ?? ROTULO_POR_STATUS[status] ?? status.replaceAll("_", " ").toLowerCase()}
     </span>
   )
 }

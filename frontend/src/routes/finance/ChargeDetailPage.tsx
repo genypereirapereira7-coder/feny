@@ -5,19 +5,25 @@ import { useNavigate, useParams } from "react-router-dom"
 import { PAINEL } from "../../lib/rotas"
 import { ChargeIssuedModal } from "../../components/ChargeIssuedModal"
 import { ConfirmPaymentModal } from "../../components/ConfirmPaymentModal"
-import { Button, Card, EmptyState, ErrorState, Spinner, StatusBadge, Table, Td, Th, Tr } from "../../components/ui"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  ROTULO_TIPO_COBRANCA,
+  Spinner,
+  StatusBadge,
+  Table,
+  Td,
+  Th,
+  Tr,
+  rotuloFormaPagamento,
+} from "../../components/ui"
 import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
 import type { Charge, Customer, PaginatedResponse, Payment, Project } from "../../lib/types"
-
-const ROTULO_TIPO: Record<string, string> = {
-  INITIAL: "Sinal (30%)",
-  FINAL: "Saldo (70%)",
-  RECURRING: "Recorrente",
-  SCOPE_CHANGE: "Alteração de escopo",
-}
 
 export function ChargeDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -86,7 +92,7 @@ export function ChargeDetailPage() {
           <div>
             <h1 className="text-lg font-semibold text-slate-100">{cliente?.legal_name ?? cobranca.customer}</h1>
             <p className="text-sm text-slate-500">
-              {ROTULO_TIPO[cobranca.charge_type]}
+              {ROTULO_TIPO_COBRANCA[cobranca.charge_type]}
               {projeto && ` — ${projeto.name}`}
             </p>
           </div>
@@ -104,7 +110,7 @@ export function ChargeDetailPage() {
           </div>
           <div>
             <dt className="text-slate-500">Forma de pagamento</dt>
-            <dd className="text-slate-200">{cobranca.payment_method}</dd>
+            <dd className="text-slate-200">{rotuloFormaPagamento(cobranca.payment_method)}</dd>
           </div>
           <div>
             <dt className="text-slate-500">Pago em</dt>
@@ -161,7 +167,7 @@ export function ChargeDetailPage() {
               {pagamentos.results.map((pagamento) => (
                 <Tr key={pagamento.id}>
                   <Td className="font-medium text-slate-100">{formatBRL(pagamento.amount)}</Td>
-                  <Td>{pagamento.method}</Td>
+                  <Td>{rotuloFormaPagamento(pagamento.method)}</Td>
                   <Td>{pagamento.external_id}</Td>
                   <Td>{new Date(pagamento.paid_at).toLocaleString("pt-BR")}</Td>
                 </Tr>

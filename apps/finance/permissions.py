@@ -29,7 +29,9 @@ class ChargePermission(BasePermission):
             return False
         # `send_whatsapp` é ação operacional do dia a dia (mandar a cobrança
         # pro cliente), então o gerente também pode — junto de listar/ver.
-        if view.action in ("list", "retrieve", "send_whatsapp"):
+        # `conferir_pagamentos` só pergunta ao Mercado Pago e confirma o que já
+        # foi pago de verdade: não inventa estado, então entra no mesmo grupo.
+        if view.action in ("list", "retrieve", "send_whatsapp", "conferir_pagamentos"):
             return user.role in (*_PODE_GERENCIAR, Role.MANAGER)
         return user.role in _PODE_GERENCIAR
 

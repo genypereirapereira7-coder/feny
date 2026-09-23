@@ -17,7 +17,7 @@ export function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-100">Dashboard</h1>
+      <h1 className="text-xl font-semibold text-slate-100">Painel</h1>
 
       {semNadaAinda && <p className="text-sm text-slate-500">Nenhuma informação disponível pro seu papel ainda.</p>}
 

@@ -402,3 +402,80 @@ class GenerateRecurringChargesTests(FinanceServicesTestCase):
 
         resultado = services.generate_recurring_charges(reference_date=date(2026, 9, 1))
         self.assertEqual(resultado["geradas"], 2)
+
+
+class ReconciliarPagamentosTests(FinanceServicesTestCase):
+    """A rede de segurança do webhook. Se estes testes quebrarem, volta a
+    existir a possibilidade de cobrar de novo um cliente que já pagou."""
+
+    def _cobranca_pendente(self) -> Charge:
+        projeto = self._criar_projeto()
+        return services.create_initial_charge(projeto, self.financeiro)
+
+    def _pagamento_mp(self, cobranca, **overrides) -> dict:
+        dados = {
+            "id": 179446336237,
+            "status": "approved",
+            "transaction_amount": float(cobranca.amount),
+            "payment_method_id": "pix",
+            "date_approved": "2026-09-23T10:00:00.000-04:00",
+            "external_reference": str(cobranca.id),
+        }
+        dados.update(overrides)
+        return dados
+
+    @patch("apps.mercadopago.client.search_payments")
+    def test_confirma_cobranca_paga_que_o_webhook_nao_avisou(self, buscar):
+        cobranca = self._cobranca_pendente()
+        buscar.return_value = [self._pagamento_mp(cobranca)]
+
+        resultado = services.reconciliar_pagamentos()
+
+        cobranca.refresh_from_db()
+        self.assertEqual(cobranca.status, ChargeStatus.PAID)
+        self.assertEqual(resultado["confirmadas"], 1)
+        self.assertTrue(Payment.objects.filter(charge=cobranca, external_id="179446336237").exists())
+
+    @patch("apps.mercadopago.client.search_payments")
+    def test_nao_confirma_pagamento_que_nao_foi_aprovado(self, buscar):
+        cobranca = self._cobranca_pendente()
+        buscar.return_value = [self._pagamento_mp(cobranca, status="pending")]
+
+        resultado = services.reconciliar_pagamentos()
+
+        cobranca.refresh_from_db()
+        self.assertEqual(cobranca.status, ChargeStatus.PENDING)
+        self.assertEqual(resultado["confirmadas"], 0)
+
+    @patch("apps.mercadopago.client.search_payments")
+    def test_cobranca_sem_pagamento_nenhum_continua_pendente(self, buscar):
+        cobranca = self._cobranca_pendente()
+        buscar.return_value = []
+
+        services.reconciliar_pagamentos()
+
+        cobranca.refresh_from_db()
+        self.assertEqual(cobranca.status, ChargeStatus.PENDING)
+
+    @patch("apps.mercadopago.client.search_payments")
+    def test_rodar_duas_vezes_nao_duplica_pagamento(self, buscar):
+        cobranca = self._cobranca_pendente()
+        buscar.return_value = [self._pagamento_mp(cobranca)]
+
+        services.reconciliar_pagamentos()
+        services.reconciliar_pagamentos()
+
+        self.assertEqual(Payment.objects.filter(charge=cobranca).count(), 1)
+
+    @patch("apps.mercadopago.client.search_payments")
+    def test_mercado_pago_fora_do_ar_nao_derruba_a_conferencia(self, buscar):
+        from apps.mercadopago.exceptions import MercadoPagoError
+
+        cobranca = self._cobranca_pendente()
+        buscar.side_effect = MercadoPagoError("timeout")
+
+        resultado = services.reconciliar_pagamentos()
+
+        cobranca.refresh_from_db()
+        self.assertEqual(cobranca.status, ChargeStatus.PENDING)
+        self.assertEqual(resultado["confirmadas"], 0)

@@ -12,6 +12,7 @@ import {
   Field,
   Input,
   Modal,
+  ROTULO_TIPO_COBRANCA,
   Select,
   Spinner,
   StatusBadge,
@@ -450,13 +451,6 @@ function AbaProjetos({ customerId }: { customerId: string }) {
   )
 }
 
-const ROTULO_COBRANCA: Record<string, string> = {
-  INITIAL: "Sinal (30%)",
-  FINAL: "Saldo (70%)",
-  RECURRING: "Mensalidade",
-  SCOPE_CHANGE: "Alteração de escopo",
-}
-
 function AbaFinanceiro({ cliente }: { cliente: Customer }) {
   const customerId = cliente.id
   const { data, isLoading, isError } = useQuery({
@@ -586,7 +580,7 @@ function LinhaCobranca({ cobranca }: { cobranca: Charge }) {
   })
   return (
     <Tr>
-      <Td>{ROTULO_COBRANCA[cobranca.charge_type] ?? cobranca.charge_type}</Td>
+      <Td>{ROTULO_TIPO_COBRANCA[cobranca.charge_type] ?? cobranca.charge_type}</Td>
       <Td className="font-medium text-slate-100">{formatBRL(cobranca.amount)}</Td>
       <Td>{cobranca.due_date}</Td>
       <Td>

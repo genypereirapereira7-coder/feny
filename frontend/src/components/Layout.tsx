@@ -28,7 +28,7 @@ const NOME_PAPEL: Record<Role, string> = {
 }
 
 const TITULO_ROTA: Record<string, string> = {
-  [PAINEL]: "Dashboard",
+  [PAINEL]: "Painel",
   [`${PAINEL}/clientes`]: "Clientes",
   [`${PAINEL}/leads`]: "Leads do site",
   [`${PAINEL}/projetos`]: "Projetos",
@@ -55,7 +55,7 @@ interface GrupoNav {
 // Só entram aqui telas que existem de verdade — nada de link morto (spec de
 // frontend §93).
 const GRUPOS_NAV: GrupoNav[] = [
-  { label: "", itens: [{ to: PAINEL, label: "Dashboard", icon: LayoutDashboard }] },
+  { label: "", itens: [{ to: PAINEL, label: "Painel", icon: LayoutDashboard }] },
   {
     label: "Comercial",
     itens: [

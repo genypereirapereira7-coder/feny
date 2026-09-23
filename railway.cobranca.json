@@ -5,7 +5,7 @@
     "dockerfilePath": "Dockerfile"
   },
   "deploy": {
-    "startCommand": "python manage.py generate_recurring_charges && python manage.py dispatch_notifications",
+    "startCommand": "python manage.py conferir_pagamentos && python manage.py generate_recurring_charges && python manage.py dispatch_notifications",
     "cronSchedule": "0 13 * * *",
     "restartPolicyType": "NEVER"
   }

@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.audit.services import record
 from apps.core.exceptions import DomainError
@@ -566,6 +567,56 @@ def charge_subscription_now(subscription, actor=None):
     except (DomainError, EvolutionApiError) as exc:
         return charge, str(exc)
     return charge, None
+
+
+def reconciliar_pagamentos(actor=None) -> dict:
+    """Pergunta ao Mercado Pago se as cobranças pendentes já foram pagas.
+
+    O webhook é o caminho normal, mas não é garantia: pode não chegar, chegar
+    fora de ordem ou falhar. Sem conferência, dinheiro que entrou continua
+    aparecendo como "não pago" — e o cliente é cobrado de novo por algo que
+    já pagou, que é o pior erro que um sistema de cobrança pode cometer.
+
+    Roda no mesmo agendamento diário e também pelo botão da tela.
+    """
+    from apps.mercadopago import client as mercadopago_client
+
+    pendentes = Charge.objects.filter(
+        status__in=(ChargeStatus.PENDING, ChargeStatus.PROCESSING),
+    ).select_related("customer")
+
+    confirmadas = consultadas = 0
+    for charge in pendentes:
+        try:
+            pagamentos = mercadopago_client.search_payments(str(charge.id))
+        except MercadoPagoError:
+            continue
+        consultadas += 1
+
+        aprovado = next(
+            (p for p in pagamentos if mercadopago_adapter.map_status(p.get("status", "")) == ChargeStatus.PAID),
+            None,
+        )
+        if aprovado is None:
+            continue
+
+        aprovado_em = parse_datetime(aprovado.get("date_approved") or "") or timezone.now()
+        try:
+            confirm_payment(
+                charge, actor,
+                external_id=str(aprovado["id"]),
+                amount=Decimal(str(aprovado.get("transaction_amount", charge.amount))),
+                method=aprovado.get("payment_method_id", ""),
+                paid_at=aprovado_em,
+                raw_payload=aprovado,
+            )
+        except DomainError:
+            # Já confirmada por outro caminho (o webhook chegou no meio):
+            # não é erro, é a corrida normal entre as duas rotas.
+            continue
+        confirmadas += 1
+
+    return {"consultadas": consultadas, "confirmadas": confirmadas}
 
 
 def generate_recurring_charges(actor=None, reference_date: date | None = None) -> dict:

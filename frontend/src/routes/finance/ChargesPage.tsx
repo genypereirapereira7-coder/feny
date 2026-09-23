@@ -13,6 +13,8 @@ import {
   PageHeader,
   Select,
   Spinner,
+  ROTULO_POR_STATUS,
+  ROTULO_TIPO_COBRANCA,
   StatusBadge,
   Table,
   Th,
@@ -25,13 +27,6 @@ import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
 import { useLookup, useLookupObjects } from "../../lib/useLookup"
 import type { Charge, ChargeStatus, Customer, PaginatedResponse, Project } from "../../lib/types"
-
-const ROTULO_TIPO: Record<string, string> = {
-  INITIAL: "Sinal (30%)",
-  FINAL: "Saldo (70%)",
-  RECURRING: "Recorrente",
-  SCOPE_CHANGE: "Alteração de escopo",
-}
 
 const TODOS_STATUS: ChargeStatus[] = ["PENDING", "PROCESSING", "PAID", "OVERDUE", "CANCELLED", "FAILED"]
 
@@ -78,11 +73,37 @@ export function ChargesPage() {
     onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível criar a cobrança neste momento.")),
   })
 
+  // Rede de segurança do webhook do Mercado Pago: quando o aviso não chega, a
+  // cobrança fica "aguardando pagamento" mesmo já paga. Este botão pergunta
+  // direto ao Mercado Pago em vez de esperar a conferência automática da noite.
+  const conferir = useMutation({
+    mutationFn: async () =>
+      (await api.post<{ conferidas: number; confirmadas: number }>("/finance/charges/conferir-pagamentos/")).data,
+    onSuccess: (resultado) => {
+      queryClient.invalidateQueries({ queryKey: ["charges"] })
+      toast.success(
+        resultado.confirmadas > 0
+          ? `${resultado.confirmadas} cobrança(s) confirmada(s) como paga(s).`
+          : "Nenhum pagamento novo no Mercado Pago.",
+      )
+    },
+    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível conferir agora.")),
+  })
+
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader
         title="Contas a receber"
-        actions={podeGerenciar && <Button onClick={() => setModalGerar(true)}>Gerar cobrança</Button>}
+        actions={
+          podeGerenciar && (
+            <div className="flex gap-2">
+              <Button variant="secondary" disabled={conferir.isPending} onClick={() => conferir.mutate()}>
+                {conferir.isPending ? "Conferindo…" : "Conferir pagamentos"}
+              </Button>
+              <Button onClick={() => setModalGerar(true)}>Gerar cobrança</Button>
+            </div>
+          )
+        }
       />
 
       <div className="mb-4 flex flex-wrap gap-3">
@@ -91,7 +112,7 @@ export function ChargesPage() {
             <option value="">Todos os status</option>
             {TODOS_STATUS.map((status) => (
               <option key={status} value={status}>
-                {status}
+                {ROTULO_POR_STATUS[status]}
               </option>
             ))}
           </Select>
@@ -137,7 +158,7 @@ export function ChargesPage() {
                     >
                       {clientes?.[cobranca.customer] ?? cobranca.customer}
                     </Td>
-                    <Td>{ROTULO_TIPO[cobranca.charge_type]}</Td>
+                    <Td>{ROTULO_TIPO_COBRANCA[cobranca.charge_type]}</Td>
                     <Td>{formatBRL(cobranca.amount)}</Td>
                     <Td>{cobranca.due_date}</Td>
                     <Td>
