@@ -579,17 +579,20 @@ def reconciliar_pagamentos(actor=None) -> dict:
 
     Roda no mesmo agendamento diário e também pelo botão da tela.
     """
-    from apps.mercadopago import client as mercadopago_client
-
     pendentes = Charge.objects.filter(
         status__in=(ChargeStatus.PENDING, ChargeStatus.PROCESSING),
     ).select_related("customer")
 
     confirmadas = consultadas = 0
+    erros: list[str] = []
     for charge in pendentes:
         try:
-            pagamentos = mercadopago_client.search_payments(str(charge.id))
-        except MercadoPagoError:
+            pagamentos = mercadopago_adapter.pagamentos_da_cobranca(charge)
+        except MercadoPagoError as exc:
+            # Engolir esta falha em silêncio faria "o Mercado Pago está fora do
+            # ar" parecer idêntico a "ninguém pagou" — e foi exatamente isso
+            # que deixou um pagamento sumido sem ninguém conseguir explicar.
+            erros.append(str(exc))
             continue
         consultadas += 1
 
@@ -616,7 +619,7 @@ def reconciliar_pagamentos(actor=None) -> dict:
             continue
         confirmadas += 1
 
-    return {"consultadas": consultadas, "confirmadas": confirmadas}
+    return {"consultadas": consultadas, "confirmadas": confirmadas, "erros": erros}
 
 
 def generate_recurring_charges(actor=None, reference_date: date | None = None) -> dict:

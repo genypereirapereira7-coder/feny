@@ -78,14 +78,23 @@ export function ChargesPage() {
   // direto ao Mercado Pago em vez de esperar a conferência automática da noite.
   const conferir = useMutation({
     mutationFn: async () =>
-      (await api.post<{ conferidas: number; confirmadas: number }>("/finance/charges/conferir-pagamentos/")).data,
+      (
+        await api.post<{ conferidas: number; confirmadas: number; erros: string[] }>(
+          "/finance/charges/conferir-pagamentos/",
+        )
+      ).data,
     onSuccess: (resultado) => {
       queryClient.invalidateQueries({ queryKey: ["charges"] })
-      toast.success(
-        resultado.confirmadas > 0
-          ? `${resultado.confirmadas} cobrança(s) confirmada(s) como paga(s).`
-          : "Nenhum pagamento novo no Mercado Pago.",
-      )
+      if (resultado.confirmadas > 0) {
+        toast.success(`${resultado.confirmadas} cobrança(s) confirmada(s) como paga(s).`)
+      } else if (resultado.erros.length > 0) {
+        // "Não consegui perguntar" não é a mesma coisa que "ninguém pagou".
+        // Mostrar o motivo do Mercado Pago evita ficar no escuro achando que
+        // o cliente não pagou quando na verdade a consulta falhou.
+        toast.error(`Não consegui falar com o Mercado Pago: ${resultado.erros[0]}`)
+      } else {
+        toast.success(`Conferi ${resultado.conferidas} cobrança(s) — nenhum pagamento novo no Mercado Pago.`)
+      }
     },
     onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível conferir agora.")),
   })

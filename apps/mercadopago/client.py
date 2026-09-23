@@ -109,6 +109,34 @@ def search_payments(external_reference: str) -> list[dict]:
     return resposta.json().get("results", [])
 
 
+def search_merchant_orders(preference_id: str) -> list[dict]:
+    """GET /merchant_orders/search — os pedidos gerados por uma preferência.
+
+    Existe porque `external_reference` não é o caminho mais confiável pra
+    achar pagamento de Checkout Pro. Quando o cliente abre o link e paga, o
+    Mercado Pago cria um *merchant order* amarrado à preferência, e é ele que
+    lista os pagamentos daquele link — inclusive as tentativas recusadas
+    antes da que deu certo. Guardamos o id da preferência em
+    `Charge.external_id`, então dá pra perguntar direto.
+    """
+    try:
+        resposta = requests.get(
+            f"{settings.MERCADOPAGO_BASE_URL}/merchant_orders/search",
+            params={"preference_id": preference_id},
+            headers=_headers(), timeout=_TIMEOUT_SEGUNDOS,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise MercadoPagoError(
+            f"Falha de rede ao procurar pedidos da preferência {preference_id}: {exc}"
+        ) from exc
+
+    if not resposta.ok:
+        raise MercadoPagoError(
+            f"Mercado Pago recusou a busca de pedidos: {resposta.status_code} {resposta.text}"
+        )
+    return resposta.json().get("elements", [])
+
+
 def get_payment(payment_id: str) -> dict:
     """GET /v1/payments/{id} — a única fonte de verdade sobre o status real
     de um pagamento; o webhook nunca confia no que o payload dele mesmo diz."""

@@ -211,3 +211,102 @@ class CobrancaPontaAPontaTests(TestCase):
 
         self.assertEqual(resultado["consultadas"], 0)  # já não está pendente
         self.assertEqual(Charge.objects.get(pk=self.cobranca.pk).paid_at, pago_em)
+
+
+class PagamentoPeloLinkDeCheckoutTests(TestCase):
+    """O caso do Geny: cliente Fixo, cobranças de 30% e 70%, pagas pelo link.
+
+    Link de checkout não guarda id de pagamento — guarda id de **preferência**
+    (`1366441898-202279da-…`). Procurar pagamento só por `external_reference`
+    não basta: o caminho que o Mercado Pago documenta pra conciliar Checkout
+    Pro é o *merchant order* da preferência.
+    """
+
+    def setUp(self):
+        self.admin = User.objects.create_user(username="adm", password="senha-forte-123", role=Role.ADMIN)
+        self.cliente = Customer.objects.create(
+            kind=CustomerKind.INDIVIDUAL, legal_name="Cliente Fixo", document="11144477735",
+            phone="69992264398", preferred_payment_method=PaymentMethod.PIX, created_by=self.admin,
+        )
+        self.sinal, self.saldo = finance_services.create_customer_fixed_charges(
+            self.cliente, Decimal("2.00")
+        )
+        # Como fica depois de emitida: o id guardado é o da preferência.
+        self.saldo.external_id = "1366441898-202279da-4f1e-4d0e-8f3a-1b2c3d4e5f60"
+        self.saldo.payment_link = "https://mercadopago.com.br/checkout/v1/redirect?pref_id=x"
+        self.saldo.save(update_fields=["external_id", "payment_link"])
+
+    def test_cobrancas_de_30_e_70_saem_com_os_valores_certos(self):
+        self.assertEqual(self.sinal.amount, Decimal("0.60"))
+        self.assertEqual(self.saldo.amount, Decimal("1.40"))
+
+    def test_acha_o_pagamento_pelo_pedido_quando_a_busca_direta_nao_acha(self):
+        """A busca por referência volta vazia (é o que acontece de verdade com
+        pagamento de link) e mesmo assim a cobrança precisa virar paga."""
+        pedido = {"payments": [{"id": 179446336237, "status": "approved"}]}
+        with (
+            patch("apps.mercadopago.client.search_payments", return_value=[]),
+            patch("apps.mercadopago.client.search_merchant_orders", return_value=[pedido]) as buscar_pedido,
+            patch("apps.mercadopago.client.get_payment", return_value=pagamento_real(self.saldo)),
+        ):
+            resultado = finance_services.reconciliar_pagamentos()
+
+        buscar_pedido.assert_called_with(self.saldo.external_id)
+        self.saldo.refresh_from_db()
+        self.assertEqual(self.saldo.status, ChargeStatus.PAID)
+        self.assertEqual(resultado["confirmadas"], 1)
+        self.assertEqual(Payment.objects.get(charge=self.saldo).external_id, "179446336237")
+
+    def test_busca_direta_achando_dispensa_a_consulta_extra(self):
+        """Quem já foi achado no caminho barato não paga a chamada extra."""
+        with (
+            patch("apps.mercadopago.client.search_payments", return_value=[pagamento_real(self.saldo)]),
+            patch("apps.mercadopago.client.search_merchant_orders") as buscar_pedido,
+        ):
+            finance_services.reconciliar_pagamentos()
+
+        buscar_pedido.assert_not_called()
+        self.saldo.refresh_from_db()
+        self.assertEqual(self.saldo.status, ChargeStatus.PAID)
+
+    def test_tentativa_recusada_no_mesmo_link_nao_marca_como_pago(self):
+        """O pedido lista todas as tentativas, inclusive as que falharam."""
+        pedido = {"payments": [{"id": 1, "status": "rejected"}]}
+        with (
+            patch("apps.mercadopago.client.search_payments", return_value=[]),
+            patch("apps.mercadopago.client.search_merchant_orders", return_value=[pedido]),
+            patch("apps.mercadopago.client.get_payment",
+                  return_value=pagamento_real(self.saldo, id=1, status="rejected")),
+        ):
+            finance_services.reconciliar_pagamentos()
+
+        self.saldo.refresh_from_db()
+        self.assertEqual(self.saldo.status, ChargeStatus.PENDING)
+
+    def test_recusa_do_mercado_pago_aparece_em_vez_de_virar_silencio(self):
+        """Antes, falha de consulta chegava na tela como "nenhum pagamento
+        novo" — indistinguível de ninguém ter pago."""
+        from apps.mercadopago.exceptions import MercadoPagoError
+
+        with patch("apps.mercadopago.client.search_payments",
+                   side_effect=MercadoPagoError("Mercado Pago recusou a busca: 401 unauthorized")):
+            resultado = finance_services.reconciliar_pagamentos()
+
+        self.assertEqual(resultado["confirmadas"], 0)
+        self.assertEqual(resultado["consultadas"], 0)
+        self.assertTrue(resultado["erros"])
+        self.assertIn("401", resultado["erros"][0])
+
+    def test_pagar_o_sinal_nao_marca_o_saldo_como_pago(self):
+        with (
+            patch("apps.mercadopago.client.search_payments",
+                  side_effect=lambda ref: [pagamento_real(self.sinal)] if ref == str(self.sinal.id) else []),
+            patch("apps.mercadopago.client.search_merchant_orders", return_value=[]),
+        ):
+            finance_services.reconciliar_pagamentos()
+
+        self.sinal.refresh_from_db()
+        self.saldo.refresh_from_db()
+        self.assertEqual(self.sinal.status, ChargeStatus.PAID)
+        self.assertEqual(self.saldo.status, ChargeStatus.PENDING)
+        self.assertEqual(Revenue.objects.count(), 1)

@@ -94,3 +94,39 @@ def verify_signature(*, data_id: str, x_signature: str, x_request_id: str, secre
     manifesto = f"id:{data_id};request-id:{x_request_id};ts:{ts};"
     esperado = hmac.new(secret.encode(), manifesto.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(esperado, v1)
+
+
+def pagamentos_da_cobranca(charge) -> list[dict]:
+    """Todos os pagamentos que o Mercado Pago conhece desta cobrança.
+
+    Dois caminhos, porque um só não basta:
+
+    1. busca por `external_reference` — direta, mas o índice de pagamentos do
+       Mercado Pago nem sempre devolve pagamento feito por link de checkout;
+    2. o *merchant order* da preferência — é o caminho que o próprio Mercado
+       Pago documenta pra conciliar Checkout Pro, e `Charge.external_id`
+       guarda justamente o id da preferência.
+
+    O segundo só é usado quando o primeiro não achou nada aprovado: assim a
+    conta normal continua sendo uma chamada só, e a chamada extra é paga
+    apenas por quem precisa dela.
+    """
+    encontrados = client.search_payments(str(charge.id))
+    if any(map_status(p.get("status", "")) == ChargeStatus.PAID for p in encontrados):
+        return encontrados
+
+    preferencia = (charge.external_id or "").strip()
+    # Id de pagamento é só dígitos; preferência tem o formato
+    # "<collector>-<uuid>". Só a segunda serve pra procurar pedido.
+    if not preferencia or preferencia.isdigit():
+        return encontrados
+
+    ids = [
+        str(pagamento["id"])
+        for pedido in client.search_merchant_orders(preferencia)
+        for pagamento in pedido.get("payments", [])
+        if pagamento.get("id")
+    ]
+    # O resumo dentro do pedido é enxuto demais (sem `date_approved`), então
+    # busca o pagamento inteiro — é dele que sai valor, meio e data.
+    return encontrados + [client.get_payment(pid) for pid in ids]

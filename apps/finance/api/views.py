@@ -86,6 +86,11 @@ class ChargeViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.G
         return Response({
             "conferidas": resultado["consultadas"],
             "confirmadas": resultado["confirmadas"],
+            # A falha vai junto: sem isso "o Mercado Pago recusou a consulta"
+            # chegava na tela como "nenhum pagamento novo", e não dava pra
+            # saber a diferença entre ninguém ter pago e o sistema não ter
+            # conseguido perguntar.
+            "erros": resultado["erros"],
         })
 
     @action(detail=True, methods=["post"], url_path="send-whatsapp")
