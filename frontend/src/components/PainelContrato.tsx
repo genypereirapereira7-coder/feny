@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { api } from "../lib/api"
+import { useAuth } from "../lib/auth"
 import { extrairMensagemErro, useToast } from "../lib/toast"
 import type { Contract, PaginatedResponse } from "../lib/types"
 import { Button, Card, EmptyState, ErrorState, Field, Input, Select, Spinner, StatusBadge } from "./ui"
@@ -29,9 +30,15 @@ const PROPRIEDADE: Record<string, string> = {
  * tela precisa deixar isso óbvio antes de alguém tentar.
  */
 export function PainelContrato({ customerId }: { customerId: string }) {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const toast = useToast()
   const [editando, setEditando] = useState(false)
+
+  // Mesma régua do backend (ContractPermission). Mostrar um botão que a API
+  // vai recusar é pior do que não mostrar: o erro chega como "sem permissão"
+  // sem explicar por quê, e parece função quebrada.
+  const podeGerenciar = !!user && ["ADMIN", "FINANCE"].includes(user.role)
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["contracts", customerId],
@@ -84,13 +91,21 @@ export function PainelContrato({ customerId }: { customerId: string }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-medium text-slate-400">Contratos</h2>
-        <Button disabled={gerar.isPending} onClick={() => gerar.mutate()}>
-          {gerar.isPending ? "Gerando…" : "Gerar contrato"}
-        </Button>
+        {podeGerenciar && (
+          <Button disabled={gerar.isPending} onClick={() => gerar.mutate()}>
+            {gerar.isPending ? "Gerando…" : "Gerar contrato"}
+          </Button>
+        )}
       </div>
 
       {contratos.length === 0 ? (
-        <EmptyState message="Nenhum contrato ainda. Gere um a partir dos dados do cliente." />
+        <EmptyState
+          message={
+            podeGerenciar
+              ? "Nenhum contrato ainda. Gere um a partir dos dados do cliente."
+              : "Nenhum contrato ainda."
+          }
+        />
       ) : (
         contratos.map((contrato) => (
           <Card key={contrato.id}>
@@ -102,7 +117,7 @@ export function PainelContrato({ customerId }: { customerId: string }) {
               <StatusBadge status={contrato.status} label={ROTULO_CONTRATO[contrato.status]} />
             </div>
 
-            {contrato.status === "DRAFT" && (
+            {contrato.status === "DRAFT" && podeGerenciar && (
               <div className="mt-4 space-y-3">
                 <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
                   Rascunho. <strong>Depois de enviar, o texto não pode mais mudar</strong> — é isso que faz
@@ -142,7 +157,7 @@ export function PainelContrato({ customerId }: { customerId: string }) {
               </div>
             )}
 
-            {contrato.status === "SENT" && (
+            {contrato.status === "SENT" && podeGerenciar && (
               <div className="mt-4 space-y-3">
                 <p className="text-xs text-slate-400">
                   Aguardando o cliente assinar. O link já está no WhatsApp dele:

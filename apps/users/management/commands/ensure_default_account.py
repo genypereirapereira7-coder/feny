@@ -8,6 +8,9 @@ banco Postgres vazio — sem isto, a senha só existiria em bancos onde alguém
 rodou `manage.py shell` manualmente, o que já causou login não funcionar em
 produção depois de funcionar local (bancos diferentes, um só tinha a conta).
 
+O papel é fixado em ADMIN a cada deploy, pelo mesmo motivo: sendo a conta
+única, quem entra por ela é o dono do sistema e precisa poder tudo.
+
 Também zera `two_factor_enabled`/`two_factor_secret` a cada deploy — o dono
 do sistema pediu acesso direto só com senha (ver `two_factor.py`,
 `PAPEIS_COM_2FA_OBRIGATORIO` vazio); sem isto, um 2FA configurado numa sessão
@@ -42,10 +45,18 @@ class Command(BaseCommand):
             return
 
         usuario, criado = User.objects.get_or_create(
-            username=username, defaults={"role": Role.MANAGER, "is_active": True},
+            username=username, defaults={"role": Role.ADMIN, "is_active": True},
         )
         usuario.set_password(password)
         usuario.is_active = True
+        # ADMIN, sempre — não só na criação. Esta é a conta ÚNICA do sistema, e
+        # quem entra por ela é o dono. Ela nasceu como MANAGER (o username é
+        # "gerente") numa matriz de permissões desenhada pra uma equipe, onde
+        # gerente não é dono: o efeito prático foi o dono do sistema não poder
+        # gerar contrato nem cobrança, e nem ver os botões — a tela escondia o
+        # que a API ia recusar, então parecia que a função não existia em vez
+        # de parecer falta de permissão.
+        usuario.role = Role.ADMIN
         usuario.two_factor_enabled = False
         usuario.two_factor_secret = ""
         usuario.save()
