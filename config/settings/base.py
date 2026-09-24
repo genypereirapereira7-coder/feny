@@ -288,11 +288,22 @@ LOGGING = {
 }
 
 
-# --- Dados da Feny que aparecem no contrato (apps/contracts/texto.py).
-# Ficam vazios até serem informados: o contrato marca cada lacuna com
-# "[PREENCHER: ...]" bem visível, o que é melhor do que inventar um dado
-# jurídico ou mandar contrato com campo em branco sem ninguém notar.
+# --- Dados da CONTRATADA no contrato (apps/contracts/texto.py).
+#
+# A Feny ainda não tem CNPJ: quem contrata é a pessoa física, usando "Feny"
+# como nome fantasia. Os valores ficam aqui como padrão (o repositório é
+# privado e estes dados são impressos em todo contrato de qualquer forma), e
+# continuam sobrescrevíveis por variável de ambiente.
+#
+# Quando o CNPJ existir, basta preencher FENY_CNPJ e FENY_RAZAO_SOCIAL: o
+# texto passa a sair como pessoa jurídica sozinho. Contrato já assinado não
+# muda — o corpo fica congelado em cada um.
+FENY_NOME = env("FENY_NOME", default="Genicriny Pereira de Jesus")
+FENY_CPF = env("FENY_CPF", default="05954897298")
+FENY_NOME_FANTASIA = env("FENY_NOME_FANTASIA", default="Feny")
 FENY_RAZAO_SOCIAL = env("FENY_RAZAO_SOCIAL", default="")
 FENY_CNPJ = env("FENY_CNPJ", default="")
+# Vazios: o endereço some do texto e o foro vira o do domicílio do cliente,
+# que é um padrão melhor do que endereço chutado.
 FENY_ENDERECO = env("FENY_ENDERECO", default="")
 FENY_COMARCA = env("FENY_COMARCA", default="")

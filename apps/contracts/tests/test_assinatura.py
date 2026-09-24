@@ -8,7 +8,7 @@ do cliente? o link vaza pra quem não deveria?
 import hashlib
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APITestCase
 
 from apps.contracts import services
@@ -62,12 +62,50 @@ class GerarContratoTests(BaseContrato):
         self.assertIn("R$ 600,00", contrato.condicoes_pagamento)
         self.assertIn("R$ 1.400,00", contrato.condicoes_pagamento)
 
-    def test_lacuna_dos_dados_da_feny_aparece_marcada_no_texto(self):
-        """Enquanto CNPJ e razão social não forem informados, o contrato tem
-        que gritar isso — não sair em branco sem ninguém ver."""
+    def test_contratada_sai_como_pessoa_fisica_enquanto_nao_houver_cnpj(self):
+        """A Feny ainda é pessoa física: quem contrata é o CPF, com "Feny"
+        como nome fantasia."""
         contrato = services.criar_contrato(self.cliente, self.admin)
 
-        self.assertIn("[PREENCHER: CNPJ da Feny]", contrato.body)
+        self.assertIn("inscrito no CPF sob o nº 059.548.972-98", contrato.body)
+        self.assertIn("nome fantasia Feny", contrato.body)
+        self.assertNotIn("[PREENCHER", contrato.body)
+
+    @override_settings(FENY_CNPJ="11222333000181", FENY_RAZAO_SOCIAL="Feny Tecnologia Ltda")
+    def test_contrato_vira_pessoa_juridica_sozinho_quando_o_cnpj_existir(self):
+        contrato = services.criar_contrato(self.cliente, self.admin)
+
+        self.assertIn("Feny Tecnologia Ltda", contrato.body)
+        self.assertIn("CNPJ sob o nº 11.222.333/0001-81", contrato.body)
+        self.assertNotIn("nome fantasia", contrato.body)
+
+    def test_sem_comarca_o_foro_e_o_do_cliente(self):
+        """Cláusula de foro que joga o cliente pra longe de casa costuma cair
+        em juízo. Sem comarca informada, o padrão é o domicílio dele."""
+        contrato = services.criar_contrato(self.cliente, self.admin)
+
+        self.assertIn("foro da comarca do domicílio da CONTRATANTE", contrato.body)
+
+    @override_settings(FENY_COMARCA="Ji-Paraná/RO", FENY_ENDERECO="Rua X, 100, Ji-Paraná/RO")
+    def test_comarca_e_endereco_entram_quando_informados(self):
+        contrato = services.criar_contrato(self.cliente, self.admin)
+
+        self.assertIn("foro da comarca de Ji-Paraná/RO", contrato.body)
+        self.assertIn("com sede em Rua X, 100", contrato.body)
+
+    def test_contrato_ja_assinado_nao_muda_quando_o_cnpj_chegar(self):
+        """O corpo fica congelado em cada contrato: abrir CNPJ amanhã não
+        reescreve o que o cliente assinou ontem."""
+        contrato = self._contrato_enviado()
+        self._assinar(contrato)
+        contrato.refresh_from_db()
+        corpo_assinado = contrato.body
+
+        with self.settings(FENY_CNPJ="11222333000181", FENY_RAZAO_SOCIAL="Feny Ltda"):
+            contrato.refresh_from_db()
+
+        self.assertEqual(contrato.body, corpo_assinado)
+        self.assertIn("059.548.972-98", contrato.body)
 
     def test_padroes_das_quatro_decisoes_entram_no_texto(self):
         contrato = services.criar_contrato(self.cliente, self.admin)

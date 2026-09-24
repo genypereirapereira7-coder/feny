@@ -51,6 +51,56 @@ def _dado_da_feny(nome_da_variavel: str, rotulo: str) -> str:
     return valor or f"[PREENCHER: {rotulo}]"
 
 
+def _formatar_cpf(digitos: str) -> str:
+    return f"{digitos[:3]}.{digitos[3:6]}.{digitos[6:9]}-{digitos[9:]}"
+
+
+def _formatar_cnpj(digitos: str) -> str:
+    return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
+
+
+def identificacao_da_feny() -> str:
+    """Quem é a CONTRATADA no contrato.
+
+    Enquanto a Feny for pessoa física, quem contrata é o Geny com o CPF dele,
+    usando "Feny" como nome fantasia — marca não precisa de CNPJ pra aparecer
+    no contrato, e o cliente reconhece o nome que ele já conhece. No dia em
+    que o CNPJ existir, basta preencher `FENY_CNPJ` e `FENY_RAZAO_SOCIAL`:
+    o texto troca sozinho, sem tocar em contrato já assinado (o corpo fica
+    congelado em cada um).
+    """
+    cnpj = getattr(settings, "FENY_CNPJ", "")
+    marca = getattr(settings, "FENY_NOME_FANTASIA", "") or "Feny"
+    endereco = getattr(settings, "FENY_ENDERECO", "")
+    sede = f", com sede em {endereco}" if endereco else ""
+
+    if cnpj:
+        razao = _dado_da_feny("FENY_RAZAO_SOCIAL", "razão social da Feny")
+        return (
+            f"{razao}, inscrita no CNPJ sob o nº {_formatar_cnpj(cnpj)}{sede}, "
+            f"doravante denominada CONTRATADA"
+        )
+
+    nome = _dado_da_feny("FENY_NOME", "nome completo do responsável")
+    cpf = getattr(settings, "FENY_CPF", "")
+    documento = _formatar_cpf(cpf) if cpf else "[PREENCHER: CPF do responsável]"
+    return (
+        f"{nome}, inscrito no CPF sob o nº {documento}, que atua sob o nome "
+        f"fantasia {marca}{sede}, doravante denominado CONTRATADA"
+    )
+
+
+def _foro() -> str:
+    """Sem comarca informada, o foro é o do domicílio da CONTRATANTE.
+
+    Não é só um padrão pra tapar buraco: cláusula de foro que joga o cliente
+    pra longe de casa costuma ser afastada em juízo quando há desequilíbrio
+    entre as partes. Este padrão é mais seguro do que um endereço chutado.
+    """
+    comarca = getattr(settings, "FENY_COMARCA", "")
+    return f"da comarca de {comarca}" if comarca else "da comarca do domicílio da CONTRATANTE"
+
+
 def formatar_reais(valor: "Decimal | None") -> str:
     """R$ 1.350,00 — separador de milhar e vírgula decimal, como se escreve
     em contrato no Brasil."""
@@ -111,7 +161,7 @@ Nº {contract.number}
 
 ## PARTES
 
-CONTRATADA: {_dado_da_feny("FENY_RAZAO_SOCIAL", "razão social da Feny")}, inscrita no CNPJ sob o nº {_dado_da_feny("FENY_CNPJ", "CNPJ da Feny")}, com sede em {_dado_da_feny("FENY_ENDERECO", "endereço da Feny")}, doravante denominada CONTRATADA.
+CONTRATADA: {identificacao_da_feny()}.
 
 CONTRATANTE: {cliente}, doravante denominada CONTRATANTE.
 
@@ -183,6 +233,6 @@ A CONTRATANTE declara que a aceitação registrada neste sistema — com data, h
 
 ## CLÁUSULA 12ª — DO FORO
 
-Fica eleito o foro da comarca de {_dado_da_feny("FENY_COMARCA", "comarca da Feny")} para dirimir questões oriundas deste contrato, com renúncia a qualquer outro.
+Fica eleito o foro {_foro()} para dirimir questões oriundas deste contrato, com renúncia a qualquer outro.
 
 E por estarem de acordo, as partes firmam o presente instrumento por assinatura eletrônica, na forma da Cláusula 11ª."""
