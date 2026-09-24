@@ -5,12 +5,13 @@ from apps.contracts.models import Contract
 
 class ContractSerializer(serializers.ModelSerializer):
     customer_name = serializers.CharField(source="customer.legal_name", read_only=True)
+    customer_document = serializers.CharField(source="customer.document", read_only=True)
     signing_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Contract
         fields = (
-            "id", "number", "status", "customer", "customer_name", "project",
+            "id", "number", "status", "customer", "customer_name", "customer_document", "project",
             "objeto", "total_amount", "condicoes_pagamento",
             "prazo_dias", "garantia_dias", "multa_atraso_percent", "juros_mes_percent",
             "suspensao_dias", "propriedade_codigo",

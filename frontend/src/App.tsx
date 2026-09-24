@@ -46,7 +46,7 @@ const ChargeDetailPage = lazy(() =>
 const SubscriptionsPage = lazy(() =>
   import("./routes/finance/SubscriptionsPage").then((m) => ({ default: m.SubscriptionsPage })),
 )
-const DocumentsPage = lazy(() => import("./routes/DocumentsPage").then((m) => ({ default: m.DocumentsPage })))
+const ContractsPage = lazy(() => import("./routes/ContractsPage").then((m) => ({ default: m.ContractsPage })))
 const TeamPage = lazy(() => import("./routes/team/TeamPage").then((m) => ({ default: m.TeamPage })))
 const SettingsPage = lazy(() => import("./routes/SettingsPage").then((m) => ({ default: m.SettingsPage })))
 
@@ -57,6 +57,7 @@ const ROTAS_ANTIGAS = [
   "projetos",
   "financeiro",
   "documentos",
+  "contratos",
   "equipe",
   "configuracoes",
 ]
@@ -84,7 +85,11 @@ export default function App() {
                     <Route path="financeiro/cobrancas" element={<ChargesPage />} />
                     <Route path="financeiro/cobrancas/:id" element={<ChargeDetailPage />} />
                     <Route path="financeiro/assinaturas" element={<SubscriptionsPage />} />
-                    <Route path="documentos" element={<DocumentsPage />} />
+                    <Route path="contratos" element={<ContractsPage />} />
+                    {/* Quem tinha /documentos salvo cai em Contratos: a tela
+                        avulsa de documentos virou esta. O envio de arquivo por
+                        cliente continua na aba Documentos da ficha dele. */}
+                    <Route path="documentos" element={<Navigate to={`${PAINEL}/contratos`} replace />} />
                     <Route path="equipe" element={<TeamPage />} />
                     <Route path="configuracoes" element={<SettingsPage />} />
 

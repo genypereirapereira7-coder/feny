@@ -1,7 +1,7 @@
 import {
   Briefcase,
   ChevronDown,
-  FileStack,
+  FileSignature,
   Globe,
   LayoutDashboard,
   LogOut,
@@ -34,7 +34,7 @@ const TITULO_ROTA: Record<string, string> = {
   [`${PAINEL}/projetos`]: "Projetos",
   [`${PAINEL}/financeiro/cobrancas`]: "Contas a receber",
   [`${PAINEL}/financeiro/assinaturas`]: "Recorrências",
-  [`${PAINEL}/documentos`]: "Documentos",
+  [`${PAINEL}/contratos`]: "Contratos",
   [`${PAINEL}/equipe`]: "Equipe",
   [`${PAINEL}/configuracoes`]: "Configurações",
 }
@@ -76,7 +76,7 @@ const GRUPOS_NAV: GrupoNav[] = [
   {
     label: "Sistema",
     itens: [
-      { to: `${PAINEL}/documentos`, label: "Documentos", icon: FileStack },
+      { to: `${PAINEL}/contratos`, label: "Contratos", icon: FileSignature },
       { to: `${PAINEL}/equipe`, label: "Equipe", icon: UserCog, roles: ["ADMIN", "MANAGER"] },
       { to: `${PAINEL}/configuracoes`, label: "Configurações", icon: Settings, roles: ["ADMIN"] },
     ],

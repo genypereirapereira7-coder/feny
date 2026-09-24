@@ -339,6 +339,7 @@ export interface Contract {
   status: ContractStatus
   customer: string
   customer_name: string
+  customer_document: string
   project: string | null
   objeto: string
   total_amount: string | null

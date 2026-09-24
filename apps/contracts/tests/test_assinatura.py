@@ -321,3 +321,83 @@ class ContractApiTests(APITestCase):
 
     def test_link_de_assinatura_nunca_sai_na_listagem_sem_login(self):
         self.assertEqual(self.client.get("/api/v1/contracts/").status_code, 401)
+
+
+class BuscaDeContratoTests(APITestCase):
+    """Achar o contrato de um cliente pelo CPF.
+
+    É como se procura na prática: o cliente liga, diz o CPF, e alguém precisa
+    dizer se ele já assinou. Procurar por nome falha em homônimo e em nome
+    digitado diferente do cadastro.
+    """
+
+    def setUp(self):
+        self.admin = User.objects.create_user(username="adm", password="senha-forte-123", role=Role.ADMIN)
+        self.client.force_authenticate(self.admin)
+        self.maria = self._cliente("Maria Aparecida Souza", CPF_DO_CLIENTE)
+        self.joao = self._cliente("João Pereira", OUTRO_CPF)
+
+        self.assinado = services.enviar_para_assinatura(
+            services.criar_contrato(self.maria, self.admin), self.admin
+        )
+        services.assinar(self.assinado, nome="Maria Aparecida Souza", documento=CPF_DO_CLIENTE,
+                         ip="187.45.22.10", user_agent="teste")
+        self.pendente = services.enviar_para_assinatura(
+            services.criar_contrato(self.joao, self.admin), self.admin
+        )
+        self.rascunho = services.criar_contrato(self.joao, self.admin)
+
+    def _cliente(self, nome, documento):
+        return Customer.objects.create(
+            kind=CustomerKind.INDIVIDUAL, legal_name=nome, document=documento,
+            phone="69992264398", preferred_payment_method=PaymentMethod.PIX,
+            created_by=self.admin, billing_type=BillingType.FIXED,
+        )
+
+    def _buscar(self, **params):
+        resposta = self.client.get("/api/v1/contracts/", params)
+        self.assertEqual(resposta.status_code, 200)
+        return [c["number"] for c in resposta.data["results"]]
+
+    def test_busca_por_cpf_com_pontuacao(self):
+        """O CPF é digitado como aparece no documento, mas o banco guarda só
+        dígitos — sem normalizar, essa busca nunca acharia nada."""
+        self.assertEqual(self._buscar(busca="111.444.777-35"), [self.assinado.number])
+
+    def test_busca_por_cpf_sem_pontuacao(self):
+        self.assertEqual(self._buscar(busca=CPF_DO_CLIENTE), [self.assinado.number])
+
+    def test_busca_por_pedaco_do_cpf(self):
+        self.assertEqual(self._buscar(busca="444777"), [self.assinado.number])
+
+    def test_busca_por_nome_tambem_funciona_no_mesmo_campo(self):
+        self.assertEqual(self._buscar(busca="Maria"), [self.assinado.number])
+
+    def test_busca_por_numero_do_contrato(self):
+        self.assertEqual(self._buscar(busca=self.assinado.number), [self.assinado.number])
+
+    def test_busca_que_nao_acha_volta_vazio_e_nao_a_lista_toda(self):
+        self.assertEqual(self._buscar(busca="00000000000"), [])
+
+    def test_separa_assinados_de_pendentes(self):
+        assinados = self._buscar(situacao="assinados")
+        pendentes = self._buscar(situacao="pendentes")
+
+        self.assertEqual(assinados, [self.assinado.number])
+        self.assertCountEqual(pendentes, [self.pendente.number, self.rascunho.number])
+
+    def test_cancelado_nao_conta_como_pendente(self):
+        """Ninguém vai assinar um cancelado — deixá-lo na fila faria a lista
+        de pendências mentir sobre quanto trabalho falta."""
+        services.cancelar(self.rascunho, self.admin)
+
+        self.assertEqual(self._buscar(situacao="pendentes"), [self.pendente.number])
+        self.assertEqual(self._buscar(situacao="cancelados"), [self.rascunho.number])
+
+    def test_busca_e_situacao_funcionam_juntas(self):
+        self.assertEqual(self._buscar(busca=OUTRO_CPF, situacao="pendentes").count(self.pendente.number), 1)
+        self.assertEqual(self._buscar(busca=OUTRO_CPF, situacao="assinados"), [])
+
+    def test_cpf_do_cliente_vem_na_listagem(self):
+        resposta = self.client.get("/api/v1/contracts/", {"situacao": "assinados"})
+        self.assertEqual(resposta.data["results"][0]["customer_document"], CPF_DO_CLIENTE)
