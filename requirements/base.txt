@@ -2,7 +2,7 @@
 # suba uma de cada vez e rode a suíte de testes antes de travar a nova versão.
 
 Django==5.2.17
-djangorestframework==3.17.2
+djangorestframework==3.18.1
 djangorestframework-simplejwt==5.5.1
 django-environ==0.11.2
 psycopg[binary]==3.2.13
