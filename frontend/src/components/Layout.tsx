@@ -229,9 +229,11 @@ export function Layout() {
             )}
           </div>
         </header>
-        {/* `pb-safe` via env(): no iPhone em tela cheia, a barra de gestos
-            come os últimos pixels e esconderia o último botão da página. */}
-        <main className="flex-1 p-4 md:p-6" style={{ paddingBottom: conviteNaTela ? "11rem" : "max(1rem, env(safe-area-inset-bottom))" }}>
+        {/* Sem conta de área segura: o iOS reserva a barra de status e a de
+            gestos sozinho (ver index.html). O espaço extra aqui é só pro
+            cartão de instalar, que é fixo no rodapé e cobriria o último
+            botão da página. */}
+        <main className="flex-1 p-4 md:p-6" style={conviteNaTela ? { paddingBottom: "11rem" } : undefined}>
           <Outlet />
         </main>
         <ConviteInstalar aoMudarVisibilidade={setConviteNaTela} />

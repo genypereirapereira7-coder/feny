@@ -17,7 +17,11 @@
  * não há cobrança pra mostrar.
  */
 
-const VERSAO = "feny-v1"
+// v2: a correção da barra de status do iPhone mora no index.html, que é
+// justamente o que este cache guarda. Sem trocar o nome da versão, o app
+// instalado continuaria abrindo a casca velha — e o conserto não chegaria
+// em quem mais precisa dele. Trocar o nome faz o `activate` apagar a antiga.
+const VERSAO = "feny-v2"
 const CASCA = "/painel"
 
 self.addEventListener("install", (evento) => {

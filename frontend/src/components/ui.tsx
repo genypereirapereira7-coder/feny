@@ -304,8 +304,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     // continua centralizada, que é onde o olho procura.
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
       <div
-        className="animar-subida max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border border-slate-800 bg-slate-900 p-5 shadow-xl sm:max-h-[90vh] sm:max-w-lg sm:rounded-lg sm:p-6"
-        style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+        className="animar-subida max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border border-slate-800 bg-slate-900 p-5 pb-6 shadow-xl sm:max-h-[90vh] sm:max-w-lg sm:rounded-lg sm:p-6"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-100">{title}</h2>

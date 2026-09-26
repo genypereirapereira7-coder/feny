@@ -103,10 +103,7 @@ export function ConviteInstalar({ aoMudarVisibilidade }: { aoMudarVisibilidade?:
   }
 
   return (
-    <div className="fixed inset-x-3 z-50 rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl md:hidden"
-      // A barra de gestos do iPhone come os últimos pixels: sem a área
-      // segura, o "X" de dispensar fica embaixo dela e não recebe o toque.
-      style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+    <div className="fixed inset-x-3 bottom-3 z-50 rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl md:hidden">
       <div className="flex items-start gap-3">
         <img src="/icone-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">

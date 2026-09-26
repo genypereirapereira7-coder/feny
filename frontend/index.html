@@ -3,11 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <!-- `viewport-fit=cover` deixa o app usar a tela toda do iPhone, até
-         atrás do notch; o respiro volta por `env(safe-area-inset-*)` no
-         Layout. `maximum-scale` não entra: impedir o zoom quebraria a
+    <!-- Sem `viewport-fit=cover` de propósito. Com ele, o iPhone desenha o
+         app por baixo da barra de status, e cabe à página devolver o respiro
+         por `env(safe-area-inset-top)`. Se esse cálculo falhar em qualquer
+         situação, o cabeçalho some atrás do relógio e do notch — e foi
+         exatamente o que aconteceu: o menu ficava lá, visível, mas fora do
+         alcance do dedo.
+         Sem ele, quem faz a conta é o iOS, que nunca erra o tamanho da
+         própria barra. O visual perde pouco (a área da barra fica na cor de
+         fundo do app, que já é a mesma) e o app deixa de ter como quebrar.
+
+         `maximum-scale` continua fora: impedir o zoom quebraria a
          acessibilidade de quem precisa ampliar pra ler. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#020617" />
 
     <!-- Instalação no celular (PWA). O iOS ignora o manifesto pra ícone e
@@ -15,7 +23,10 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- `black`, não `black-translucent`: barra escura combinando com o tema,
+         mas com o conteúdo começando ABAIXO dela. `black-translucent` é o que
+         manda o app invadir a área da barra. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="Feny" />
     <meta name="mobile-web-app-capable" content="yes" />
 
