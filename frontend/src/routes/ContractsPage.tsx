@@ -83,13 +83,13 @@ export function ContractsPage() {
         />
       </div>
 
-      <div className="mb-4 flex gap-1 border-b border-slate-800">
+      <div className="rolagem-suave mb-4 flex gap-1 overflow-x-auto border-b border-slate-800">
         {ABAS.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setSituacao(item.id)}
-            className={`border-b-2 px-3 py-2 text-sm font-medium ${
+            className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${
               situacao === item.id
                 ? "border-indigo-500 text-slate-100"
                 : "border-transparent text-slate-500 hover:text-slate-300"
@@ -121,10 +121,13 @@ export function ContractsPage() {
             <Table>
               <thead>
                 <tr>
-                  <Th>Contrato</Th>
+                  {/* Colunas secundárias somem no celular: seis colunas numa tela de
+                      390px empurram a ação pra fora da borda, e o que sobra é
+                      uma tabela que ninguém consegue usar sem arrastar de lado. */}
+                  <Th className="hidden sm:table-cell">Contrato</Th>
                   <Th>Cliente</Th>
-                  <Th>CPF / CNPJ</Th>
-                  <Th>Valor</Th>
+                  <Th className="hidden sm:table-cell">CPF / CNPJ</Th>
+                  <Th className="hidden sm:table-cell">Valor</Th>
                   <Th>{situacao === "assinados" ? "Assinado em" : "Situação"}</Th>
                   <Th></Th>
                 </tr>
@@ -132,15 +135,15 @@ export function ContractsPage() {
               <tbody>
                 {contratos.map((contrato) => (
                   <Tr key={contrato.id}>
-                    <Td className="font-medium text-slate-100">{contrato.number}</Td>
+                    <Td className="hidden font-medium text-slate-100 sm:table-cell">{contrato.number}</Td>
                     <Td
                       className="cursor-pointer text-slate-200 hover:text-indigo-400"
                       onClick={() => navigate(`${PAINEL}/clientes/${contrato.customer}`)}
                     >
                       {contrato.customer_name}
                     </Td>
-                    <Td className="tabular-nums">{formatarCpf(contrato.customer_document)}</Td>
-                    <Td>{contrato.total_amount ? formatBRL(contrato.total_amount) : "—"}</Td>
+                    <Td className="hidden tabular-nums sm:table-cell">{formatarCpf(contrato.customer_document)}</Td>
+                    <Td className="hidden sm:table-cell">{contrato.total_amount ? formatBRL(contrato.total_amount) : "—"}</Td>
                     <Td>
                       {situacao === "assinados" && contrato.signed_at ? (
                         <span title={`Assinado por ${contrato.signer_name}`}>

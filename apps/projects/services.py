@@ -152,3 +152,61 @@ def enter_maintenance(project: Project, actor) -> Project:
         project, actor, de=ProjectStatus.DELIVERED, para=ProjectStatus.MAINTENANCE,
         acao="project.entered_maintenance",
     )
+
+
+# A ordem real do fluxo, do orçamento aprovado até a entrega. É a mesma
+# sequência que a tela desenha — mantida aqui, junto das transições, pra não
+# existir uma "ordem do backend" e outra "ordem do frontend" divergindo.
+#
+# `DEVELOPMENT_COMPLETED` fica de fora de propósito: `complete_development`
+# pula direto pra `AWAITING_CLIENT_ACCEPTANCE` (§7.2), então é um estado que
+# nunca aparece na prática. `MAINTENANCE` também: é o que vem depois do
+# fluxo, não um passo dele.
+SEQUENCIA = (
+    ProjectStatus.APPROVED,
+    ProjectStatus.AWAITING_INITIAL_PAYMENT,
+    ProjectStatus.INITIAL_PAYMENT_CONFIRMED,
+    ProjectStatus.IN_DEVELOPMENT,
+    ProjectStatus.AWAITING_CLIENT_ACCEPTANCE,
+    ProjectStatus.ACCEPTED,
+    ProjectStatus.AWAITING_FINAL_PAYMENT,
+    ProjectStatus.FINAL_PAYMENT_CONFIRMED,
+    ProjectStatus.DELIVERED,
+)
+
+
+def avancar_etapa(project: Project, actor) -> Project:
+    """Empurra o projeto pra próxima etapa do fluxo, na marra.
+
+    Existe porque o fluxo automático depende de eventos que nem sempre
+    acontecem: o cliente pagou por fora, o aceite veio por WhatsApp, o
+    Mercado Pago não avisou. Sem uma saída manual, o projeto trava numa etapa
+    e a tela passa a mentir sobre onde ele está — e um painel em que ninguém
+    confia deixa de ser usado.
+
+    Não pula etapa nem inventa caminho: anda exatamente um passo na
+    `SEQUENCIA`, registrando na auditoria que foi avanço manual, pra depois
+    dar pra distinguir o que o sistema concluiu sozinho do que alguém forçou.
+    """
+    if project.status == ProjectStatus.MAINTENANCE:
+        raise DomainError("Projeto em manutenção já passou por todo o fluxo.")
+
+    try:
+        posicao = SEQUENCIA.index(project.status)
+    except ValueError:
+        # DEVELOPMENT_COMPLETED é o único fora da sequência: trata como se
+        # estivesse no passo que ele representa na prática.
+        if project.status == ProjectStatus.DEVELOPMENT_COMPLETED:
+            posicao = SEQUENCIA.index(ProjectStatus.IN_DEVELOPMENT)
+        else:
+            raise DomainError(f"Não sei qual é a próxima etapa a partir de {project.status}.") from None
+
+    if posicao >= len(SEQUENCIA) - 1:
+        raise DomainError("Projeto já foi entregue — não há próxima etapa.")
+
+    proxima = SEQUENCIA[posicao + 1]
+    extras = {"delivered_at": timezone.now()} if proxima == ProjectStatus.DELIVERED else None
+    return _transicionar(
+        project, actor, de=project.status, para=proxima,
+        acao="project.avancado_manualmente", extra_fields=extras,
+    )

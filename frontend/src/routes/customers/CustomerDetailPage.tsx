@@ -3,7 +3,6 @@ import { ArrowLeft } from "lucide-react"
 import { type FormEvent, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { PAINEL } from "../../lib/rotas"
-import { DocumentsPanel } from "../../components/DocumentsPanel"
 import { PainelContrato } from "../../components/PainelContrato"
 import {
   Button,
@@ -30,7 +29,7 @@ import { extrairMensagemErro, useToast } from "../../lib/toast"
 import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, Project, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<string, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
-type Aba = "resumo" | "projetos" | "financeiro" | "contrato" | "documentos"
+type Aba = "resumo" | "projetos" | "financeiro" | "contrato"
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -85,7 +84,6 @@ export function CustomerDetailPage() {
     { id: "projetos", label: "Projetos" },
     ...(vePainelFinanceiro ? ([{ id: "financeiro", label: "Financeiro" }] as const) : []),
     { id: "contrato", label: "Contrato" },
-    { id: "documentos", label: "Documentos" },
   ]
 
   return (
@@ -122,13 +120,13 @@ export function CustomerDetailPage() {
         </div>
       </div>
 
-      <div className="mb-6 flex gap-1 border-b border-slate-800">
+      <div className="rolagem-suave mb-6 flex gap-1 overflow-x-auto border-b border-slate-800">
         {abas.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setAba(item.id)}
-            className={`border-b-2 px-3 py-2 text-sm font-medium ${
+            className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${
               aba === item.id
                 ? "border-indigo-500 text-slate-100"
                 : "border-transparent text-slate-500 hover:text-slate-300"
@@ -143,7 +141,6 @@ export function CustomerDetailPage() {
       {aba === "projetos" && <AbaProjetos customerId={cliente.id} />}
       {aba === "financeiro" && vePainelFinanceiro && <AbaFinanceiro cliente={cliente} />}
       {aba === "contrato" && <PainelContrato customerId={cliente.id} />}
-      {aba === "documentos" && <DocumentsPanel customerId={cliente.id} />}
 
       {editando && <EditarClienteModal cliente={cliente} onClose={() => setEditando(false)} />}
     </div>
@@ -466,6 +463,50 @@ function AbaProjetos({ customerId }: { customerId: string }) {
   )
 }
 
+/**
+ * Desliga a régua de cobrança deste cliente.
+ *
+ * Existe pra dois casos reais: negociação em andamento (mandar cobrança
+ * automática no meio de uma conversa sobre prazo é constrangedor) e cliente
+ * que é amigo. Sem esta saída, a única alternativa seria desligar os
+ * lembretes de todo mundo.
+ */
+function InterruptorDeLembretes({ cliente }: { cliente: Customer }) {
+  const queryClient = useQueryClient()
+  const toast = useToast()
+
+  const alternar = useMutation({
+    mutationFn: (pausar: boolean) => api.patch(`/customers/${cliente.id}/`, { reminders_paused: pausar }),
+    onSuccess: (_resposta, pausar) => {
+      queryClient.invalidateQueries({ queryKey: ["customer", cliente.id] })
+      toast.success(pausar ? "Lembretes pausados para este cliente." : "Lembretes reativados.")
+    },
+    onError: (e: unknown) => toast.error(extrairMensagemErro(e, "Não foi possível alterar.")),
+  })
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-300">Lembretes automáticos</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+            {cliente.reminders_paused
+              ? "Pausados. Este cliente não recebe cobrança automática."
+              : "Ativos. Ele recebe lembrete 3 dias antes, no vencimento, e com 3, 7 e 15 dias de atraso."}
+          </p>
+        </div>
+        <Button
+          variant={cliente.reminders_paused ? "primary" : "secondary"}
+          disabled={alternar.isPending}
+          onClick={() => alternar.mutate(!cliente.reminders_paused)}
+        >
+          {cliente.reminders_paused ? "Reativar" : "Pausar"}
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
 function AbaFinanceiro({ cliente }: { cliente: Customer }) {
   const customerId = cliente.id
   const { data, isLoading, isError } = useQuery({
@@ -481,6 +522,9 @@ function AbaFinanceiro({ cliente }: { cliente: Customer }) {
   return (
     <div className="space-y-4">
       <PainelCobranca cliente={cliente} temCobrancas={cobrancas.length > 0} />
+      {/* Só para quem paga mensalidade: a régua automática é só dela. O
+          cliente Fixo (30/70) é cobrado pessoalmente, por decisão do Geny. */}
+      {cliente.billing_type === "RECURRING" && <InterruptorDeLembretes cliente={cliente} />}
     <Card>
       {cobrancas.length === 0 ? (
         <EmptyState message="Nenhuma cobrança ainda." />

@@ -14,8 +14,17 @@ from apps.finance.api.serializers import (
     PaymentSerializer,
     RevenueSerializer,
     SubscriptionSerializer,
+    RecurringExpenseSerializer,
 )
-from apps.finance.models import Charge, Commission, Expense, Payment, RecurringSubscription, Revenue
+from apps.finance.models import (
+    Charge,
+    Commission,
+    Expense,
+    Payment,
+    RecurringExpense,
+    RecurringSubscription,
+    Revenue,
+)
 from apps.finance.permissions import (
     ChargePermission,
     CommissionPermission,
@@ -93,6 +102,24 @@ class ChargeViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.G
             "erros": resultado["erros"],
         })
 
+    @action(detail=True, methods=["post"], url_path="reenviar-comprovante")
+    def reenviar_comprovante(self, request, pk=None):
+        """Manda o comprovante de novo no WhatsApp do cliente.
+
+        Existe porque mensagem se perde: o cliente apagou a conversa, trocou
+        de celular, ou simplesmente não achou. Sem isto, a saída seria
+        procurar o pagamento no Mercado Pago e mandar print.
+        """
+        charge = self.get_object()
+        pagamento = charge.payments.order_by("-paid_at").first()
+        if pagamento is None:
+            return Response({"detail": "Esta cobrança ainda não tem pagamento registrado."}, status=400)
+        try:
+            services.reenviar_comprovante(pagamento)
+        except (DomainError, EvolutionApiError) as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"detail": "Comprovante enviado no WhatsApp."})
+
     @action(detail=True, methods=["post"], url_path="send-whatsapp")
     def send_whatsapp(self, request, pk=None):
         """Dispara a cobrança no WhatsApp do cliente (botão do fluxo Fixo 30/70
@@ -155,6 +182,27 @@ class ExpenseViewSet(
     def cancel(self, request, pk=None):
         expense = services.cancel_expense(self.get_object(), request.user)
         return Response(self.get_serializer(expense).data)
+
+
+class RecurringExpenseViewSet(
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.ListModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """O molde da despesa fixa. Diferente de `Expense`, este PODE ser
+    apagado: ele não é um lançamento, é uma instrução pro futuro. Apagar
+    "hospedagem R$ 30/mês" não apaga nenhuma despesa já lançada — elas ficam
+    no histórico, que é o que interessa pro imposto."""
+
+    queryset = RecurringExpense.objects.select_related("created_by")
+    serializer_class = RecurringExpenseSerializer
+    permission_classes = [ExpensePermission]
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
 
 
 class SubscriptionViewSet(

@@ -10,10 +10,10 @@ class SendTests(TestCase):
     @patch("apps.whatsapp.service.client.send_text")
     def test_renderiza_template_e_envia(self, mock_send_text):
         notification = Mock(
-            recipient="11999999999", template="charge.issued",
+            recipient="11999999999", template="lembrete.no_dia",
             context={
-                "customer_name": "Fulano", "charge_label": "Sinal (30%)",
-                "charge_amount": "R$ 3000.00", "payment_link": "https://pay/1",
+                "customer_name": "Fulano", "amount": "R$ 250,00",
+                "due_date": "10/10", "payment_link": "https://pay/1",
             },
         )
 

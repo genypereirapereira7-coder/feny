@@ -2,19 +2,48 @@ from rest_framework import serializers
 
 from apps.core.choices import PaymentMethod
 from apps.finance import services
-from apps.finance.models import Charge, Commission, Expense, Payment, RecurringSubscription, Revenue
+from apps.finance.models import (
+    Charge,
+    Commission,
+    Expense,
+    Payment,
+    RecurringExpense,
+    RecurringSubscription,
+    Revenue,
+)
 from apps.projects.models import Project
 
 
 class ChargeSerializer(serializers.ModelSerializer):
+    receipt_url = serializers.SerializerMethodField()
+    reminders = serializers.SerializerMethodField()
+
     class Meta:
         model = Charge
         fields = (
             "id", "project", "customer", "charge_type", "percentage", "amount", "due_date",
             "status", "payment_method", "external_provider", "external_id", "payment_link",
-            "pix_copy_paste", "paid_at", "created_at", "updated_at",
+            "pix_copy_paste", "paid_at", "receipt_url", "reminders", "created_at", "updated_at",
         )
         read_only_fields = fields
+
+    def get_reminders(self, obj) -> list[dict]:
+        """O que o cliente já recebeu sobre esta cobrança. Aparece na tela pra
+        dar pra saber disso antes de ligar pra ele."""
+        return [
+            {"kind": r.get_kind_display(), "sent_at": r.sent_at}
+            for r in obj.reminders.all()
+        ]
+
+    def get_receipt_url(self, obj) -> str:
+        """Link do comprovante do pagamento desta cobrança — vazio enquanto não
+        houver pagamento. Absoluto, porque a tela copia ele pro WhatsApp."""
+        pagamento = obj.payments.order_by("-paid_at").first()
+        if pagamento is None or not pagamento.receipt_token:
+            return ""
+        pedido = self.context.get("request")
+        caminho = f"/comprovante/{pagamento.receipt_token}/"
+        return pedido.build_absolute_uri(caminho) if pedido else caminho
 
 
 class ChargeCreateSerializer(serializers.Serializer):
@@ -50,6 +79,23 @@ class ExpenseSerializer(serializers.ModelSerializer):
             "document", "created_by", "created_at", "updated_at",
         )
         read_only_fields = ("id", "paid_at", "status", "created_by", "created_at", "updated_at")
+
+
+class RecurringExpenseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RecurringExpense
+        fields = (
+            "id", "category", "description", "amount", "due_day", "status",
+            "ends_on", "created_by", "created_at", "updated_at",
+        )
+        read_only_fields = ("id", "created_by", "created_at", "updated_at")
+
+    def validate_due_day(self, valor):
+        # 1 a 28: acima disso a despesa sumiria em fevereiro, e "venceu dia 30"
+        # numa conta que na prática cai no dia 28 confunde mais do que ajuda.
+        if not 1 <= valor <= 28:
+            raise serializers.ValidationError("Use um dia entre 1 e 28 — assim ela cai todo mês, inclusive em fevereiro.")
+        return valor
 
 
 class SubscriptionSerializer(serializers.ModelSerializer):

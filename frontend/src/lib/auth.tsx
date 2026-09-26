@@ -69,33 +69,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    if (tokenStorage.getAccess()) {
-      carregarUsuarioAtual().finally(() => setIsLoading(false))
-      return
-    }
-
-    // Login automático temporário ("por enquanto", a pedido) — só entra em
-    // ação se as duas variáveis estiverem configuradas em `.env` (nunca
-    // commitadas). Tirar depois é só apagar essas duas linhas do `.env`.
-    const usernameAuto = import.meta.env.VITE_AUTO_LOGIN_USERNAME
-    const passwordAuto = import.meta.env.VITE_AUTO_LOGIN_PASSWORD
-    if (usernameAuto && passwordAuto) {
-      autoLogin(usernameAuto, passwordAuto)
-        .then(async (resposta) => {
-          tokenStorage.set(resposta.access, resposta.refresh)
+    /**
+     * Abrir o sistema: token guardado primeiro, login automático depois.
+     *
+     * A ordem importa, e o "depois" é o que estava faltando. Antes, ter um
+     * token guardado bastava pra pular o login automático — mesmo que o
+     * token estivesse vencido. Aí carregar o usuário falhava, a tela de
+     * login aparecia, e o automático nunca mais rodava, porque o token
+     * velho continuava lá. Era preciso limpar o navegador na mão pra sair
+     * disso, e nada na tela dizia isso.
+     *
+     * Token que não serve mais é jogado fora, e a entrada automática segue
+     * como se nunca tivesse existido.
+     */
+    const abrir = async () => {
+      if (tokenStorage.getAccess()) {
+        try {
           await carregarUsuarioAtual()
-        })
-        .catch((erro) => {
-          // Nunca trava a tela em branco por causa disto — se o login
-          // automático falhar por qualquer motivo, cai de volta pra tela de
-          // login normal, como se a variável nem estivesse configurada.
-          console.warn("Login automático falhou, mostrando tela de login normal.", erro)
-        })
-        .finally(() => setIsLoading(false))
-      return
+          return
+        } catch {
+          tokenStorage.clear()
+        }
+      }
+
+      // Login automático temporário ("por enquanto", a pedido) — só entra em
+      // ação se as duas variáveis estiverem configuradas em `.env` (nunca
+      // commitadas). Tirar depois é só apagar essas duas linhas do `.env`.
+      const usernameAuto = import.meta.env.VITE_AUTO_LOGIN_USERNAME
+      const passwordAuto = import.meta.env.VITE_AUTO_LOGIN_PASSWORD
+      if (!usernameAuto || !passwordAuto) return
+
+      try {
+        const resposta = await autoLogin(usernameAuto, passwordAuto)
+        tokenStorage.set(resposta.access, resposta.refresh)
+        await carregarUsuarioAtual()
+      } catch (erro) {
+        // Nunca trava a tela em branco por causa disto — se o login
+        // automático falhar por qualquer motivo, cai de volta pra tela de
+        // login normal, como se a variável nem estivesse configurada.
+        tokenStorage.clear()
+        console.warn("Login automático falhou, mostrando tela de login normal.", erro)
+      }
     }
 
-    setIsLoading(false)
+    abrir().finally(() => setIsLoading(false))
   }, [])
 
   useEffect(() => {

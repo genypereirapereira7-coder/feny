@@ -35,6 +35,10 @@ export interface DashboardSummary {
     overdue_total: string
     overdue_count: number
     monthly_recurring: string
+    month_in: string
+    month_out: string
+    month_left: string
+    payable_pending: string
   }
   customers?: {
     total: number
@@ -79,6 +83,7 @@ export interface Customer {
   billing_type: BillingType
   project_type: ProjectType | ""
   project_notes: string
+  reminders_paused: boolean
   recurring: { id: string; status: SubscriptionStatus; amount: string; next_billing_date: string; recurrence_type: RecurrenceType } | null
   created_by: string
   contacts: CustomerContact[]
@@ -158,6 +163,8 @@ export interface Charge {
   payment_link: string
   pix_copy_paste: string
   paid_at: string | null
+  receipt_url: string
+  reminders: { kind: string; sent_at: string }[]
   created_at: string
   updated_at: string
 }
@@ -272,24 +279,6 @@ export interface IntegrationsStatus {
   whatsapp: { configured: boolean }
 }
 
-// --- documents (apps/documents) ---
-
-export type DocumentCategory = "CONTRACT" | "INVOICE" | "RECEIPT" | "PROJECT_FILE" | "OTHER"
-
-export interface DocumentFile {
-  id: string
-  customer: string | null
-  project: string | null
-  category: DocumentCategory
-  file: string
-  original_filename: string
-  mime_type: string
-  size_bytes: number
-  checksum_sha256: string
-  uploaded_by: string
-  created_at: string
-}
-
 // Espelha apps/leads/models.py — contato que chegou pelo site público e
 // ainda não é cliente (não tem CPF/CNPJ, e a maioria nunca vai ter).
 export type LeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "CONVERTED" | "DISCARDED"
@@ -358,5 +347,18 @@ export interface Contract {
   signer_document: string
   signer_ip: string | null
   content_hash: string
+  created_at: string
+}
+
+// --- despesa fixa (apps/finance) — `Expense` já está definida acima ---
+
+export interface RecurringExpense {
+  id: string
+  category: string
+  description: string
+  amount: string
+  due_day: number
+  status: "ACTIVE" | "PAUSED"
+  ends_on: string | null
   created_at: string
 }

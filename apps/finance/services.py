@@ -16,26 +16,33 @@ mas só criam o registro `PENDING`; quem entende WhatsApp e envia de verdade é
 """
 
 import calendar
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from django.conf import settings
+
 from apps.audit.services import record
 from apps.core.exceptions import DomainError
+from apps.core.formatacao import formatar_reais
+from apps.finance.models.payments import gerar_token_de_comprovante
 from apps.finance.models import (
     Charge,
     ChargeStatus,
     ChargeType,
     Commission,
     Expense,
+    RecurringExpense,
     Payment,
     RecurringSubscription,
     Revenue,
     RevenueSource,
     SubscriptionStatus,
+    ChargeReminder,
+    ReminderKind,
 )
 from apps.mercadopago import adapter as mercadopago_adapter
 from apps.mercadopago.exceptions import MercadoPagoError
@@ -43,6 +50,7 @@ from apps.notifications import services as notifications_services
 from apps.notifications.models import NotificationChannel
 from apps.projects import services as project_services
 from apps.projects.models import Project
+from apps.whatsapp import service as whatsapp_service
 
 _DUAS_CASAS = Decimal("0.01")
 
@@ -156,7 +164,10 @@ def montar_mensagem_da_cobranca(charge) -> str:
     vencimento ficam destacados.
     """
     nome = charge.customer.legal_name
-    valor = f"R$ {charge.amount:.2f}".replace(".", ",")
+    # `formatar_reais`, não troca de ponto por vírgula: a versão manual
+    # escrevia "R$ 1350,00" em vez de "R$ 1.350,00" — e valor de milhar sem
+    # separador, numa cobrança, é justamente onde o cliente lê errado.
+    valor = formatar_reais(charge.amount)
     vencimento = charge.due_date.strftime("%d/%m/%Y")
     projeto = _descricao_do_projeto(charge.customer)
     de_projeto = f" do seu projeto de *{projeto}*" if projeto else " do seu projeto"
@@ -336,16 +347,61 @@ def issue_charge(charge: Charge, actor) -> Charge:
         before=None, after={"external_id": charge.external_id},
     )
 
+    # A mesma mensagem do botão "Enviar cobrança", e não um resumo à parte.
+    # O texto antigo saía como "o link para pagamento do seu Mensalidade
+    # (R$ 250.00)" — concordância errada e valor em formato de banco de dados,
+    # numa mensagem que o cliente recebia todo mês sem ninguém revisar.
     notifications_services.notify(
-        channel=NotificationChannel.WHATSAPP, recipient=charge.customer.phone, template="charge.issued",
+        channel=NotificationChannel.WHATSAPP, recipient=charge.customer.phone,
+        template="cobranca.detalhada",
         context={
-            "customer_name": charge.customer.legal_name,
-            "charge_label": charge.get_charge_type_display(),
-            "charge_amount": f"R$ {charge.amount}",
-            "payment_link": charge.payment_link,
+            "texto": montar_mensagem_da_cobranca(charge),
         },
     )
     return charge
+
+
+def _proximo_numero_de_comprovante(momento) -> str:
+    """2026-0001. Sequencial por ano, que é como comprovante se numera e como
+    alguém procura depois ("o comprovante de 2026")."""
+    ano = timezone.localtime(momento).year if momento else timezone.localdate().year
+    prefixo = f"{ano}-"
+    ultimo = (
+        Payment.objects.filter(receipt_number__startswith=prefixo)
+        .order_by("-receipt_number")
+        .values_list("receipt_number", flat=True)
+        .first()
+    )
+    proximo = int(ultimo.split("-", 1)[1]) + 1 if ultimo else 1
+    return f"{prefixo}{proximo:04d}"
+
+
+def url_do_comprovante(payment: Payment) -> str:
+    """Link público do comprovante. Absoluto, porque o destino dele é o WhatsApp —
+    caminho relativo não serve pra nada fora do navegador."""
+    if not payment.receipt_token:
+        return ""
+    base = (getattr(settings, "SITE_BASE_URL", "") or "").rstrip("/")
+    return f"{base}/comprovante/{payment.receipt_token}/"
+
+
+def reenviar_comprovante(payment: Payment) -> None:
+    """Manda o comprovante de novo. Existe porque mensagem de WhatsApp se perde:
+    o cliente apagou a conversa, trocou de celular, ou simplesmente não
+    achou. Sem isto, a saída seria procurar o pagamento no Mercado Pago e
+    mandar print."""
+    from apps.whatsapp import client as whatsapp_client
+
+    numero = (payment.charge.customer.phone or "").strip()
+    if not numero:
+        raise DomainError("Cliente sem telefone cadastrado — não há pra quem enviar.")
+
+    texto = (
+        f"Olá, {payment.charge.customer.legal_name}! Segue o comprovante do seu pagamento de "
+        f"{formatar_reais(payment.amount)} (comprovante nº {payment.receipt_number}).\n\n"
+        f"{url_do_comprovante(payment)}"
+    )
+    whatsapp_client.send_text(numero, texto)
 
 
 def confirm_payment(
@@ -372,6 +428,8 @@ def confirm_payment(
         payment = Payment.objects.create(
             charge=charge, amount=amount, external_id=external_id, method=method,
             paid_at=momento_pagamento, raw_payload=raw_payload or {},
+            receipt_number=_proximo_numero_de_comprovante(momento_pagamento),
+            receipt_token=gerar_token_de_comprovante(),
         )
 
         charge.status = ChargeStatus.PAID
@@ -391,7 +449,12 @@ def confirm_payment(
 
         notifications_services.notify(
             channel=NotificationChannel.WHATSAPP, recipient=charge.customer.phone, template="payment.received",
-            context={"customer_name": charge.customer.legal_name, "payment_amount": f"R$ {payment.amount}"},
+            context={
+                "customer_name": charge.customer.legal_name,
+                "payment_amount": formatar_reais(payment.amount),
+                "receipt_number": payment.receipt_number,
+                "receipt_url": url_do_comprovante(payment),
+            },
         )
 
         if charge.project_id:
@@ -622,6 +685,11 @@ def reconciliar_pagamentos(actor=None) -> dict:
     return {"consultadas": consultadas, "confirmadas": confirmadas, "erros": erros}
 
 
+# Quantos dias antes do vencimento a cobrança recorrente é criada. Cinco dá
+# folga pro lembrete de três dias antes sair com a cobrança já existindo.
+ANTECEDENCIA_DA_COBRANCA_EM_DIAS = 5
+
+
 def generate_recurring_charges(actor=None, reference_date: date | None = None) -> dict:
     """Roda por `manage.py generate_recurring_charges` (cron). Pra cada
     assinatura `ACTIVE` com `next_billing_date <= hoje`: cria a `Charge
@@ -630,8 +698,16 @@ def generate_recurring_charges(actor=None, reference_date: date | None = None) -
     `MERCADOPAGO_ACCESS_TOKEN`), a cobrança continua existindo e válida,
     só sem link automático ainda; não é motivo pra não cobrar."""
     hoje = reference_date or timezone.now().date()
+    # A cobrança nasce com antecedência, mas continua vencendo na data do
+    # ciclo — o que muda é só quando a linha é criada, não quando vence.
+    #
+    # Sem isto o lembrete de "3 dias antes" não teria a que se agarrar: a
+    # cobrança só existiria no próprio dia do vencimento. E, na prática,
+    # mandar o link antes é o que evita o atraso, em vez de correr atrás
+    # depois.
     subscriptions = RecurringSubscription.objects.filter(
-        status=SubscriptionStatus.ACTIVE, next_billing_date__lte=hoje,
+        status=SubscriptionStatus.ACTIVE,
+        next_billing_date__lte=hoje + timedelta(days=ANTECEDENCIA_DA_COBRANCA_EM_DIAS),
     )
 
     geradas = falhas_emissao = 0
@@ -644,3 +720,133 @@ def generate_recurring_charges(actor=None, reference_date: date | None = None) -
             falhas_emissao += 1
 
     return {"geradas": geradas, "falhas_emissao": falhas_emissao}
+
+
+def generate_recurring_expenses(hoje: date | None = None) -> dict:
+    """Cria a despesa do mês pra cada despesa fixa ativa.
+
+    Roda no mesmo cron diário das cobranças. Gera quando o dia do vencimento
+    chega, e nunca duas vezes no mesmo mês — a checagem é por molde + mês, não
+    por "já rodei hoje", porque o cron pode rodar duas vezes no dia (redeploy,
+    nova tentativa) e o segundo lançamento estragaria o lucro do mês em
+    silêncio, que é o tipo de erro que ninguém percebe até fechar o ano.
+    """
+    hoje = hoje or timezone.localdate()
+
+    geradas = 0
+    for fixa in RecurringExpense.objects.filter(status=RecurringExpense.Status.ACTIVE):
+        if fixa.ends_on and fixa.ends_on < hoje:
+            continue
+
+        # Mês curto: dia 31 em fevereiro vira o último dia do mês.
+        ultimo_dia = calendar.monthrange(hoje.year, hoje.month)[1]
+        vencimento = date(hoje.year, hoje.month, min(fixa.due_day, ultimo_dia))
+        if vencimento > hoje:
+            continue  # ainda não chegou o dia neste mês
+
+        ja_existe = Expense.objects.filter(
+            recurring=fixa, due_date__year=vencimento.year, due_date__month=vencimento.month,
+        ).exists()
+        if ja_existe:
+            continue
+
+        Expense.objects.create(
+            category=fixa.category, description=fixa.description, amount=fixa.amount,
+            due_date=vencimento, status=Expense.Status.PENDING,
+            created_by=fixa.created_by, recurring=fixa,
+        )
+        geradas += 1
+
+    return {"geradas": geradas}
+
+
+# Quantos dias em relação ao vencimento dispara cada lembrete. Negativo é
+# antes. A régua para em 15: robô cobrando pra sempre estraga relação, e
+# daquele ponto em diante o caso precisa de gente.
+REGUA_DE_LEMBRETES = {
+    -3: ReminderKind.ANTES_3,
+    0: ReminderKind.NO_DIA,
+    3: ReminderKind.ATRASO_3,
+    7: ReminderKind.ATRASO_7,
+    15: ReminderKind.ATRASO_15,
+}
+
+# Cada lembrete tem seu próprio template de mensagem, do gentil ao firme.
+_TEMPLATE_POR_LEMBRETE = {
+    ReminderKind.ANTES_3: "lembrete.antes",
+    ReminderKind.NO_DIA: "lembrete.no_dia",
+    ReminderKind.ATRASO_3: "lembrete.atraso_3",
+    ReminderKind.ATRASO_7: "lembrete.atraso_7",
+    ReminderKind.ATRASO_15: "lembrete.atraso_15",
+}
+
+
+def _contexto_do_lembrete(charge: Charge) -> dict:
+    return {
+        "customer_name": charge.customer.legal_name,
+        "amount": formatar_reais(charge.amount),
+        "due_date": charge.due_date.strftime("%d/%m"),
+        "payment_link": charge.payment_link or "",
+    }
+
+
+def enviar_lembretes(hoje: date | None = None, *, modo_teste: bool = False) -> dict:
+    """Manda o lembrete de vencimento e de atraso das mensalidades.
+
+    Só mensalidade recorrente, por decisão do Geny: o cliente Fixo (30/70) é
+    venda nova e conversa aberta, cobrada pessoalmente.
+
+    Roda no cron **depois** de `conferir_pagamentos` — é isso que impede o
+    pior erro possível aqui, que é cobrar alguém que já pagou e o sistema
+    ainda não sabia.
+
+    `modo_teste` devolve as mensagens sem criar nada e sem mandar nada, pra
+    dar pra ler o que sairia antes de sair de verdade.
+    """
+    hoje = hoje or timezone.localdate()
+
+    pendentes = Charge.objects.filter(
+        status=ChargeStatus.PENDING,
+        charge_type=ChargeType.RECURRING,
+    ).select_related("customer")
+
+    enviados = 0
+    previstos = []
+    for charge in pendentes:
+        if charge.customer.reminders_paused:
+            continue
+
+        dias = (hoje - charge.due_date).days
+        kind = REGUA_DE_LEMBRETES.get(dias)
+        if kind is None:
+            continue
+
+        # Idempotência no banco, não aqui: o cron pode rodar duas vezes no
+        # mesmo dia, e o cliente receber a mesma cobrança em duplicata é pior
+        # do que não receber nenhuma.
+        if ChargeReminder.objects.filter(charge=charge, kind=kind).exists():
+            continue
+
+        contexto = _contexto_do_lembrete(charge)
+        template = _TEMPLATE_POR_LEMBRETE[kind]
+
+        if modo_teste:
+            previstos.append({
+                "cliente": charge.customer.legal_name,
+                "telefone": charge.customer.phone,
+                "lembrete": ReminderKind(kind).label,
+                "mensagem": whatsapp_service.montar_mensagem(template, contexto),
+            })
+            continue
+
+        with transaction.atomic():
+            ChargeReminder.objects.create(charge=charge, kind=kind)
+            notifications_services.notify(
+                channel=NotificationChannel.WHATSAPP,
+                recipient=charge.customer.phone,
+                template=template,
+                context=contexto,
+            )
+        enviados += 1
+
+    return {"enviados": enviados, "previstos": previstos}

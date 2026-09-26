@@ -59,3 +59,10 @@ if SENTRY_DSN:
         send_default_pii=False,  # nunca manda dado pessoal de request pro Sentry (§13)
         traces_sample_rate=0.1,
     )
+
+
+# Mesma lógica do `MERCADOPAGO_NOTIFICATION_URL`: em produção o domínio já é
+# conhecido pelo Railway, então não precisa ser configurado à mão. Um valor
+# explícito continua tendo prioridade, pra o dia do domínio próprio.
+if not SITE_BASE_URL and RAILWAY_PUBLIC_DOMAIN:  # noqa: F405
+    SITE_BASE_URL = f"https://{RAILWAY_PUBLIC_DOMAIN}"

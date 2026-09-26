@@ -46,6 +46,7 @@ const ChargeDetailPage = lazy(() =>
 const SubscriptionsPage = lazy(() =>
   import("./routes/finance/SubscriptionsPage").then((m) => ({ default: m.SubscriptionsPage })),
 )
+const ExpensesPage = lazy(() => import("./routes/finance/ExpensesPage").then((m) => ({ default: m.ExpensesPage })))
 const ContractsPage = lazy(() => import("./routes/ContractsPage").then((m) => ({ default: m.ContractsPage })))
 const TeamPage = lazy(() => import("./routes/team/TeamPage").then((m) => ({ default: m.TeamPage })))
 const SettingsPage = lazy(() => import("./routes/SettingsPage").then((m) => ({ default: m.SettingsPage })))
@@ -85,6 +86,7 @@ export default function App() {
                     <Route path="financeiro/cobrancas" element={<ChargesPage />} />
                     <Route path="financeiro/cobrancas/:id" element={<ChargeDetailPage />} />
                     <Route path="financeiro/assinaturas" element={<SubscriptionsPage />} />
+                    <Route path="financeiro/despesas" element={<ExpensesPage />} />
                     <Route path="contratos" element={<ContractsPage />} />
                     {/* Quem tinha /documentos salvo cai em Contratos: a tela
                         avulsa de documentos virou esta. O envio de arquivo por

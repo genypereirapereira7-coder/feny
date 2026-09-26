@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Printer } from "lucide-react"
 import { useState } from "react"
 
 import { api } from "../lib/api"
@@ -140,6 +141,7 @@ export function PainelContrato({ customerId }: { customerId: string }) {
                   >
                     Ler o contrato inteiro
                   </a>
+                  <BotaoImprimir url={contrato.signing_url} />
                   <Button
                     disabled={enviar.isPending}
                     onClick={() => {
@@ -167,6 +169,7 @@ export function PainelContrato({ customerId }: { customerId: string }) {
                   <Button variant="secondary" disabled={enviar.isPending} onClick={() => enviar.mutate(contrato.id)}>
                     Reenviar no WhatsApp
                   </Button>
+                  <BotaoImprimir url={contrato.signing_url} />
                   <Button variant="ghost" onClick={() => cancelar.mutate(contrato.id)}>
                     Cancelar contrato
                   </Button>
@@ -189,14 +192,17 @@ export function PainelContrato({ customerId }: { customerId: string }) {
                   <dt>De onde</dt>
                   <dd className="text-slate-200">{contrato.signer_ip ?? "—"}</dd>
                 </dl>
-                <a
-                  href={contrato.signing_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block text-xs text-indigo-400 hover:underline"
-                >
-                  Abrir contrato assinado (dá pra imprimir ou salvar em PDF)
-                </a>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <BotaoImprimir url={contrato.signing_url} rotulo="Imprimir contrato assinado" />
+                  <a
+                    href={contrato.signing_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-indigo-400 hover:underline"
+                  >
+                    Abrir em nova aba
+                  </a>
+                </div>
               </div>
             )}
           </Card>
@@ -302,5 +308,28 @@ function FormularioCondicoes({ contrato, onPronto }: { contrato: Contract; onPro
         {salvar.isPending ? "Salvando…" : "Salvar condições"}
       </Button>
     </div>
+  )
+}
+
+
+/**
+ * Abre o contrato já com a caixa de impressão na tela.
+ *
+ * O `?imprimir=1` faz a própria página chamar a impressão ao carregar — sem
+ * ele, quem clica em "imprimir" cai numa página e precisa descobrir sozinho
+ * onde fica o comando, que no celular está escondido atrás do menu de
+ * compartilhamento. Salvar em PDF é a mesma caixa.
+ */
+function BotaoImprimir({ url, rotulo = "Imprimir" }: { url: string; rotulo?: string }) {
+  return (
+    <a
+      href={`${url}?imprimir=1`}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800"
+    >
+      <Printer size={14} />
+      {rotulo}
+    </a>
   )
 }

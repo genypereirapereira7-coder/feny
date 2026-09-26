@@ -105,5 +105,14 @@
 <p class="rodape">
   <button class="imprimir" onclick="window.print()">Imprimir ou salvar em PDF</button>
 </p>
+<script>
+  // `?imprimir=1` abre direto na caixa de impressão — é como o botão do
+  // painel chega aqui. Sem isso, quem clica em "imprimir" cai numa página e
+  // precisa achar o comando sozinho, que no celular fica escondido atrás do
+  // menu de compartilhamento.
+  if (new URLSearchParams(location.search).get("imprimir") === "1") {
+    window.addEventListener("load", function () { window.print() })
+  }
+</script>
 </body>
 </html>

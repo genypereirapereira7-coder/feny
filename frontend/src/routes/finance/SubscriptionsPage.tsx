@@ -91,10 +91,10 @@ export function SubscriptionsPage() {
               <thead>
                 <tr>
                   <Th>Cliente</Th>
-                  <Th>Tipo</Th>
+                  <Th className="hidden sm:table-cell">Tipo</Th>
                   <Th>Valor/mês</Th>
-                  <Th>Próxima cobrança</Th>
-                  <Th>Status</Th>
+                  <Th className="hidden sm:table-cell">Próxima cobrança</Th>
+                  <Th className="hidden sm:table-cell">Status</Th>
                   <Th>Ações</Th>
                 </tr>
               </thead>
@@ -104,19 +104,28 @@ export function SubscriptionsPage() {
                     <Td className="font-medium text-slate-100">
                       {clientes?.[assinatura.customer] ?? assinatura.customer}
                     </Td>
-                    <Td>
+                    <Td className="hidden sm:table-cell">
                       <div>{ROTULO_RECORRENCIA[assinatura.recurrence_type] ?? "Site / Sistema"}</div>
                       {assinatura.service_description && (
                         <div className="text-xs text-slate-500">{assinatura.service_description}</div>
                       )}
                     </Td>
-                    <Td>{formatBRL(assinatura.amount)}</Td>
-                    <Td>{assinatura.next_billing_date}</Td>
                     <Td>
+                      {formatBRL(assinatura.amount)}
+                      {/* No celular, vencimento e situação viram uma linha
+                          menor embaixo do valor — a informação continua na
+                          tela em vez de sumir com as colunas. */}
+                      <div className="mt-1 flex items-center gap-2 sm:hidden">
+                        <StatusBadge status={assinatura.status} />
+                        <span className="text-xs text-slate-500">{assinatura.next_billing_date}</span>
+                      </div>
+                    </Td>
+                    <Td className="hidden sm:table-cell">{assinatura.next_billing_date}</Td>
+                    <Td className="hidden sm:table-cell">
                       <StatusBadge status={assinatura.status} />
                     </Td>
                     <Td>
-                      <div className="flex gap-2">
+                      <div className="flex flex-col gap-2 sm:flex-row">
                         {podeCobrar && assinatura.status === "ACTIVE" && (
                           <Button
                             disabled={cobrarAgora.isPending}

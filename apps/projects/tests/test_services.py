@@ -157,3 +157,63 @@ class ProjectTransitionTests(ProjectServicesTestCase):
             services.start_development(projeto, self.dev)
         projeto.refresh_from_db()
         self.assertEqual(projeto.status, ProjectStatus.APPROVED)
+
+
+class AvancarEtapaTests(ProjectServicesTestCase):
+    """O botão de avançar existe porque o fluxo automático depende de eventos
+    que nem sempre acontecem — cliente pagou por fora, aceite veio no
+    WhatsApp, o Mercado Pago não avisou. Sem saída manual o projeto trava e a
+    tela passa a mentir sobre onde ele está."""
+
+    def test_anda_exatamente_um_passo(self):
+        projeto = self._criar_projeto(status=ProjectStatus.APPROVED)
+
+        services.avancar_etapa(projeto, self.gerente)
+
+        self.assertEqual(projeto.status, ProjectStatus.AWAITING_INITIAL_PAYMENT)
+
+    def test_percorre_o_fluxo_inteiro_ate_entregue(self):
+        projeto = self._criar_projeto(status=ProjectStatus.APPROVED)
+        caminho = [projeto.status]
+
+        for _ in range(len(services.SEQUENCIA) - 1):
+            services.avancar_etapa(projeto, self.gerente)
+            caminho.append(projeto.status)
+
+        self.assertEqual(caminho, list(services.SEQUENCIA))
+        self.assertEqual(projeto.status, ProjectStatus.DELIVERED)
+        self.assertIsNotNone(projeto.delivered_at)
+
+    def test_entregue_nao_avanca_mais(self):
+        projeto = self._criar_projeto(status=ProjectStatus.DELIVERED)
+
+        with self.assertRaises(DomainError):
+            services.avancar_etapa(projeto, self.gerente)
+
+    def test_em_manutencao_nao_avanca(self):
+        projeto = self._criar_projeto(status=ProjectStatus.MAINTENANCE)
+
+        with self.assertRaises(DomainError):
+            services.avancar_etapa(projeto, self.gerente)
+
+    def test_avanco_manual_fica_marcado_na_auditoria(self):
+        """Depois dá pra distinguir o que o sistema concluiu sozinho do que
+        alguém empurrou na mão."""
+        from apps.audit.models import AuditLog
+
+        projeto = self._criar_projeto(status=ProjectStatus.APPROVED)
+        services.avancar_etapa(projeto, self.gerente)
+
+        registro = AuditLog.objects.filter(action="project.avancado_manualmente").first()
+        self.assertIsNotNone(registro)
+        self.assertEqual(registro.user, self.gerente)
+
+    def test_estado_intermediario_que_nao_existe_na_pratica_nao_trava(self):
+        """`DEVELOPMENT_COMPLETED` está no enum mas nunca é persistido
+        (`complete_development` pula direto). Se aparecer, avançar ainda
+        precisa funcionar em vez de estourar."""
+        projeto = self._criar_projeto(status=ProjectStatus.DEVELOPMENT_COMPLETED)
+
+        services.avancar_etapa(projeto, self.gerente)
+
+        self.assertEqual(projeto.status, ProjectStatus.AWAITING_CLIENT_ACCEPTANCE)

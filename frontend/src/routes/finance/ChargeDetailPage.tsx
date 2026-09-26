@@ -3,7 +3,6 @@ import { ArrowLeft } from "lucide-react"
 import { useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { PAINEL } from "../../lib/rotas"
-import { ChargeIssuedModal } from "../../components/ChargeIssuedModal"
 import { ConfirmPaymentModal } from "../../components/ConfirmPaymentModal"
 import {
   Button,
@@ -32,7 +31,6 @@ export function ChargeDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [modalConfirmar, setModalConfirmar] = useState(false)
-  const [cobrancaEmitida, setCobrancaEmitida] = useState<Charge | null>(null)
 
   const podeGerenciar = user && ["ADMIN", "FINANCE"].includes(user.role)
 
@@ -65,13 +63,14 @@ export function ChargeDetailPage() {
     },
     onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível cancelar a cobrança.")),
   })
-  const emitir = useMutation({
-    mutationFn: () => api.post<Charge>(`/finance/charges/${id}/issue/`),
-    onSuccess: (resposta) => {
+  // Enviar já emite no Mercado Pago quando falta link — ver ChargesPage.
+  const enviar = useMutation({
+    mutationFn: () => api.post(`/finance/charges/${id}/send-whatsapp/`),
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["charge", id] })
-      setCobrancaEmitida(resposta.data)
+      toast.success("Cobrança enviada no WhatsApp do cliente.")
     },
-    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível criar a cobrança neste momento.")),
+    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível enviar a cobrança.")),
   })
 
   if (isLoading) return <Spinner />
@@ -134,14 +133,38 @@ export function ChargeDetailPage() {
           </div>
         )}
 
+        {/* O que o cliente já recebeu sobre esta cobrança. Fica aqui porque
+            a pergunta aparece justamente antes de ligar pra ele: "será que
+            ele já foi avisado?" — e ligar cobrando quem recebeu mensagem
+            hoje de manhã é constrangedor. */}
+        {cobranca.reminders.length > 0 && (
+          <div className="border-t border-slate-800 pt-4">
+            <p className="mb-2 text-xs font-medium text-slate-400">Lembretes enviados</p>
+            <ul className="space-y-1">
+              {cobranca.reminders.map((lembrete) => (
+                <li key={lembrete.sent_at} className="flex justify-between gap-3 text-xs">
+                  <span className="text-slate-300">{lembrete.kind}</span>
+                  <span className="text-slate-500">
+                    {new Date(lembrete.sent_at).toLocaleDateString("pt-BR")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {podeGerenciar && cobranca.status === "PENDING" && (
           <div className="flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-4">
-            {!cobranca.external_id && (
-              <Button variant="secondary" disabled={emitir.isPending} onClick={() => emitir.mutate()}>
-                Emitir no Mercado Pago
-              </Button>
-            )}
-            <Button onClick={() => setModalConfirmar(true)}>Confirmar pagamento</Button>
+            <Button disabled={enviar.isPending} onClick={() => enviar.mutate()}>
+              {enviar.isPending ? "Enviando…" : "Enviar cobrança no WhatsApp"}
+            </Button>
+            {/* Confirmar à mão fica só aqui, no detalhe: é a saída pra
+                pagamento feito FORA do Mercado Pago (Pix direto na chave,
+                dinheiro). Na listagem ele não existe — lá o aviso do Mercado
+                Pago e o botão "Conferir pagamentos" dão conta. */}
+            <Button variant="secondary" onClick={() => setModalConfirmar(true)}>
+              Recebi por fora
+            </Button>
             <Button variant="ghost" disabled={cancelar.isPending} onClick={() => cancelar.mutate()}>
               Cancelar
             </Button>
@@ -179,14 +202,6 @@ export function ChargeDetailPage() {
 
       {modalConfirmar && (
         <ConfirmPaymentModal chargeId={cobranca.id} amount={cobranca.amount} onClose={() => setModalConfirmar(false)} />
-      )}
-      {cobrancaEmitida && (
-        <ChargeIssuedModal
-          charge={cobrancaEmitida}
-          customerName={cliente?.legal_name ?? ""}
-          customerPhone={cliente?.phone ?? ""}
-          onClose={() => setCobrancaEmitida(null)}
-        />
       )}
     </div>
   )

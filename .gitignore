@@ -11,3 +11,7 @@ media/
 .coverage
 htmlcov/
 .DS_Store
+
+# Banco local de teste — dados de brincadeira, e às vezes cópia de dados
+# reais pra reproduzir um problema. Nunca vai pro repositório.
+*.sqlite3

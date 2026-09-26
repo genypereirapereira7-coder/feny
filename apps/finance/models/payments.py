@@ -1,9 +1,16 @@
+import secrets
 from decimal import Decimal
 
 from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.core.models import BaseModel
+
+
+def gerar_token_de_comprovante() -> str:
+    """O link do comprovante é aberto sem senha, então o token é a única coisa
+    entre ele e qualquer um — 43 caracteres aleatórios (256 bits)."""
+    return secrets.token_urlsafe(32)
 
 
 class Payment(BaseModel):
@@ -24,6 +31,15 @@ class Payment(BaseModel):
     method = models.CharField(max_length=20)
     paid_at = models.DateTimeField()
     raw_payload = models.JSONField(default=dict, blank=True)
+
+    # --- comprovante ---
+    # Número sequencial por ano, no formato que o cliente reconhece como
+    # documento. Nulo só nos pagamentos anteriores a este recurso.
+    receipt_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    # Link público do comprovante. `null=True` porque o banco já tinha pagamentos
+    # quando isto nasceu — a migração preenche cada um com o seu, um a um
+    # (um valor só pra todos daria o mesmo link pra clientes diferentes).
+    receipt_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
 
     class Meta:
         db_table = "finance_payment"

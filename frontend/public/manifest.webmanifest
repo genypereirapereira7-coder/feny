@@ -1,0 +1,23 @@
+{
+  "name": "Feny · Painel",
+  "short_name": "Feny",
+  "description": "Clientes, cobranças e contratos da Feny.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/painel",
+  "scope": "/painel",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "icons": [
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icone-mascaravel-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Contas a receber", "url": "/painel/financeiro/cobrancas" },
+    { "name": "Contratos", "url": "/painel/contratos" },
+    { "name": "Clientes", "url": "/painel/clientes" }
+  ]
+}

@@ -84,7 +84,7 @@ export function ProjectsPage() {
         actions={podeGerar && <Button onClick={() => setModalAberto(true)}>Gerar de orçamento</Button>}
       />
 
-      <div className="mb-4 w-52">
+      <div className="mb-4 w-full sm:w-52">
         <Select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
           <option value="">Todos os status</option>
           {TODOS_STATUS.map((status) => (
@@ -107,7 +107,7 @@ export function ProjectsPage() {
               <thead>
                 <tr>
                   <Th>Nome</Th>
-                  <Th>Cliente</Th>
+                  <Th className="hidden sm:table-cell">Cliente</Th>
                   <Th>Valor</Th>
                   <Th>Status</Th>
                   <Th>Ações</Th>
@@ -124,7 +124,7 @@ export function ProjectsPage() {
                       >
                         {projeto.name}
                       </Td>
-                      <Td>{clientes?.[projeto.customer] ?? projeto.customer}</Td>
+                      <Td className="hidden sm:table-cell">{clientes?.[projeto.customer] ?? projeto.customer}</Td>
                       <Td>{formatBRL(projeto.amount)}</Td>
                       <Td>
                         <StatusBadge status={projeto.status} />

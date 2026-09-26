@@ -70,6 +70,13 @@ class ProjectViewSet(
         project = services.register_client_acceptance(self.get_object(), request.user)
         return Response(self.get_serializer(project).data)
 
+    @action(detail=True, methods=["post"], url_path="avancar-etapa")
+    def avancar_etapa(self, request, pk=None):
+        """Botão "avançar etapa" da tela do projeto — a saída manual pra
+        quando o fluxo automático não tem como saber que a etapa terminou."""
+        projeto = services.avancar_etapa(self.get_object(), request.user)
+        return Response(self.get_serializer(projeto).data)
+
     @action(detail=True, methods=["post"], url_path="mark-delivered")
     def mark_delivered(self, request, pk=None):
         project = services.mark_delivered(self.get_object(), request.user)

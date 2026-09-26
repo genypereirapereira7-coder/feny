@@ -13,6 +13,7 @@ O ponto do teste é que basta UM dos dois funcionar — e que os dois juntos
 não registram o dinheiro em dobro.
 """
 
+from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -57,7 +58,7 @@ class CobrancaPontaAPontaTests(TestCase):
         )
         self.cobranca = Charge.objects.create(
             customer=self.cliente, charge_type=ChargeType.RECURRING,
-            amount=Decimal("1.40"), due_date="2026-09-22",
+            amount=Decimal("1.40"), due_date=date(2026, 9, 22),
             payment_method=PaymentMethod.PIX, status=ChargeStatus.PENDING,
         )
 
@@ -169,7 +170,7 @@ class CobrancaPontaAPontaTests(TestCase):
         resultado de outra cobrança não seria aplicado nesta."""
         outra = Charge.objects.create(
             customer=self.cliente, charge_type=ChargeType.RECURRING,
-            amount=Decimal("99.00"), due_date="2026-09-22",
+            amount=Decimal("99.00"), due_date=date(2026, 9, 22),
             payment_method=PaymentMethod.PIX, status=ChargeStatus.PENDING,
         )
         self._avisar(pagamento_real(outra))

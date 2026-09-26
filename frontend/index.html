@@ -3,8 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- `viewport-fit=cover` deixa o app usar a tela toda do iPhone, até
+         atrás do notch; o respiro volta por `env(safe-area-inset-*)` no
+         Layout. `maximum-scale` não entra: impedir o zoom quebraria a
+         acessibilidade de quem precisa ampliar pra ler. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#020617" />
+
+    <!-- Instalação no celular (PWA). O iOS ignora o manifesto pra ícone e
+         nome: usa estas três marcas próprias. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Feny" />
+    <meta name="mobile-web-app-capable" content="yes" />
 
     <!-- Esta página é o painel interno, servida como `painel.html` em
          `/painel` e `/login` (ver apps/core/views.py). A vitrine, com as

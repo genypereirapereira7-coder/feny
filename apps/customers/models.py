@@ -55,6 +55,10 @@ class Customer(BaseModel):
     # cadastrar o cliente agora e definir o projeto depois (pedido do fluxo).
     project_type = models.CharField(max_length=20, choices=ProjectType.choices, blank=True)
     project_notes = models.TextField(blank=True)
+    # Desliga os lembretes automáticos deste cliente. Existe pra negociação em
+    # andamento e pro cliente que é amigo — casos em que a mensagem automática
+    # atrapalha mais do que cobra.
+    reminders_paused = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, related_name="customers_created", on_delete=models.PROTECT
     )

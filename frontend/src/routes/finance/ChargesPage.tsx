@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type FormEvent, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { ChargeIssuedModal } from "../../components/ChargeIssuedModal"
-import { ConfirmPaymentModal } from "../../components/ConfirmPaymentModal"
 import {
   Button,
   Card,
@@ -25,7 +23,7 @@ import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import { useLookup, useLookupObjects } from "../../lib/useLookup"
+import { useLookup } from "../../lib/useLookup"
 import type { Charge, ChargeStatus, Customer, PaginatedResponse, Project } from "../../lib/types"
 
 const TODOS_STATUS: ChargeStatus[] = ["PENDING", "PROCESSING", "PAID", "OVERDUE", "CANCELLED", "FAILED"]
@@ -36,11 +34,16 @@ export function ChargesPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [modalGerar, setModalGerar] = useState(false)
-  const [modalConfirmar, setModalConfirmar] = useState<Charge | null>(null)
-  const [cobrancaEmitida, setCobrancaEmitida] = useState<Charge | null>(null)
   const [filtroStatus, setFiltroStatus] = useState("")
   const [filtroCliente, setFiltroCliente] = useState("")
 
+  // Não existe "confirmar pagamento" nesta tela de propósito. Quem confirma
+  // é o Mercado Pago: o aviso dele marca a cobrança como paga sozinho, e o
+  // botão "Conferir pagamentos" cobre o caso do aviso não chegar. Um botão de
+  // confirmar à mão aqui só serviria pra alguém marcar como pago o que não
+  // foi — e pra criar um pagamento com identificador inventado, que brigaria
+  // com o do Mercado Pago quando ele chegasse de verdade.
+  //
   // ChargePermission no backend: só ADMIN/FINANCE agem — MANAGER só vê (§9).
   const podeGerenciar = user && ["ADMIN", "FINANCE"].includes(user.role)
 
@@ -54,8 +57,12 @@ export function ChargesPage() {
       ).data,
   })
   const { data: clientes } = useLookup<Customer>("customers", "/customers/", (c) => c.legal_name)
-  const { data: clientesCompletos } = useLookupObjects<Customer>("customers", "/customers/")
 
+  const reenviarComprovante = useMutation({
+    mutationFn: (id: string) => api.post(`/finance/charges/${id}/reenviar-comprovante/`),
+    onSuccess: () => toast.success("Comprovante enviado no WhatsApp do cliente."),
+    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível enviar o comprovante.")),
+  })
   const cancelar = useMutation({
     mutationFn: (id: string) => api.post(`/finance/charges/${id}/cancel/`),
     onSuccess: () => {
@@ -64,13 +71,18 @@ export function ChargesPage() {
     },
     onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível cancelar a cobrança.")),
   })
-  const emitir = useMutation({
-    mutationFn: (id: string) => api.post<Charge>(`/finance/charges/${id}/issue/`),
-    onSuccess: (resposta) => {
+  // Um botão só: `send_charge_whatsapp` no backend já emite no Mercado Pago
+  // quando falta link (ou quando o guardado está velho) e só então manda. Um
+  // botão separado de "emitir" obrigava a lembrar de dois passos na ordem
+  // certa pra fazer uma coisa só — e cobrança emitida e não enviada não
+  // cobra ninguém.
+  const enviar = useMutation({
+    mutationFn: (id: string) => api.post(`/finance/charges/${id}/send-whatsapp/`),
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["charges"] })
-      setCobrancaEmitida(resposta.data)
+      toast.success("Cobrança enviada no WhatsApp do cliente.")
     },
-    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível criar a cobrança neste momento.")),
+    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível enviar a cobrança.")),
   })
 
   // Rede de segurança do webhook do Mercado Pago: quando o aviso não chega, a
@@ -116,7 +128,7 @@ export function ChargesPage() {
       />
 
       <div className="mb-4 flex flex-wrap gap-3">
-        <div className="w-44">
+        <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
           <Select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
             <option value="">Todos os status</option>
             {TODOS_STATUS.map((status) => (
@@ -126,7 +138,7 @@ export function ChargesPage() {
             ))}
           </Select>
         </div>
-        <div className="w-56">
+        <div className="min-w-0 flex-1 sm:w-56 sm:flex-none">
           <Select value={filtroCliente} onChange={(e) => setFiltroCliente(e.target.value)}>
             <option value="">Todos os clientes</option>
             {clientes &&
@@ -142,12 +154,92 @@ export function ChargesPage() {
       {isLoading && <Spinner />}
       {isError && <ErrorState />}
 
-      {data && (
+      {data && data.results.length === 0 && (
         <Card>
-          {data.results.length === 0 ? (
-            <EmptyState message="Nenhuma cobrança ainda." />
-          ) : (
-            <Table>
+          <EmptyState message="Nenhuma cobrança ainda." />
+        </Card>
+      )}
+
+      {/* No celular, cartões. A tabela empurrava as ações pra última coluna,
+          fora da tela: os botões existiam, apareciam na rolagem lateral, e
+          ainda assim eram quase impossíveis de acertar com o dedo. Aqui cada
+          cobrança é um bloco e os botões ocupam a largura toda. */}
+      {data && data.results.length > 0 && (
+        <div className="space-y-3 md:hidden">
+          {data.results.map((cobranca) => (
+            <Card key={cobranca.id} className="p-4">
+              <button
+                type="button"
+                onClick={() => navigate(`/financeiro/cobrancas/${cobranca.id}`)}
+                className="flex w-full items-start justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-slate-100">
+                    {clientes?.[cobranca.customer] ?? cobranca.customer}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {ROTULO_TIPO_COBRANCA[cobranca.charge_type]} · vence {cobranca.due_date}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="font-semibold text-slate-100">{formatBRL(cobranca.amount)}</p>
+                  <div className="mt-1 flex justify-end">
+                    <StatusBadge status={cobranca.status} />
+                  </div>
+                </div>
+              </button>
+
+              {podeGerenciar && cobranca.status === "PENDING" && (
+                <div className="mt-3 grid gap-2 border-t border-slate-800 pt-3">
+                  <Button disabled={enviar.isPending} onClick={() => enviar.mutate(cobranca.id)}>
+                    {enviar.isPending ? "Enviando…" : "Enviar cobrança no WhatsApp"}
+                  </Button>
+                  <Button variant="ghost" disabled={cancelar.isPending} onClick={() => cancelar.mutate(cobranca.id)}>
+                    Cancelar
+                  </Button>
+                </div>
+              )}
+
+              {cobranca.status === "PAID" && cobranca.receipt_url && (
+                <div className="mt-3 grid gap-2 border-t border-slate-800 pt-3">
+                  <a
+                    href={`${cobranca.receipt_url}?imprimir=1`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex min-h-11 items-center justify-center rounded-md border border-slate-700 text-sm text-slate-200 active:scale-[0.97]"
+                  >
+                    Ver comprovante
+                  </a>
+                  <Button
+                    variant="ghost"
+                    disabled={reenviarComprovante.isPending}
+                    onClick={() => reenviarComprovante.mutate(cobranca.id)}
+                  >
+                    Reenviar comprovante no WhatsApp
+                  </Button>
+                </div>
+              )}
+
+              {cobranca.status !== "PAID" && cobranca.payment_link && (
+                <a
+                  href={cobranca.payment_link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 block text-center text-sm text-indigo-400"
+                >
+                  Abrir link de pagamento
+                </a>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* No desktop, a tabela: com espaço horizontal sobrando, ela compara
+          muitas cobranças de uma vez melhor do que cartões empilhados. */}
+      {data && data.results.length > 0 && (
+        <Card className="hidden md:block">
+          <Table>
               <thead>
                 <tr>
                   <Th>Cliente</Th>
@@ -176,18 +268,34 @@ export function ChargesPage() {
                     <Td>
                       {podeGerenciar && cobranca.status === "PENDING" && (
                         <div className="flex flex-wrap gap-2">
-                          {!cobranca.external_id && (
-                            <Button variant="secondary" disabled={emitir.isPending} onClick={() => emitir.mutate(cobranca.id)}>
-                              Emitir no Mercado Pago
-                            </Button>
-                          )}
-                          <Button onClick={() => setModalConfirmar(cobranca)}>Confirmar pagamento</Button>
+                          <Button disabled={enviar.isPending} onClick={() => enviar.mutate(cobranca.id)}>
+                            {enviar.isPending ? "Enviando…" : "Enviar no WhatsApp"}
+                          </Button>
                           <Button variant="ghost" disabled={cancelar.isPending} onClick={() => cancelar.mutate(cobranca.id)}>
                             Cancelar
                           </Button>
                         </div>
                       )}
-                      {cobranca.payment_link && (
+                      {cobranca.status === "PAID" && cobranca.receipt_url && (
+                        <div className="flex flex-wrap gap-2">
+                          <a
+                            href={`${cobranca.receipt_url}?imprimir=1`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800"
+                          >
+                            Ver comprovante
+                          </a>
+                          <Button
+                            variant="ghost"
+                            disabled={reenviarComprovante.isPending}
+                            onClick={() => reenviarComprovante.mutate(cobranca.id)}
+                          >
+                            Reenviar comprovante
+                          </Button>
+                        </div>
+                      )}
+                      {cobranca.status !== "PAID" && cobranca.payment_link && (
                         <a
                           href={cobranca.payment_link}
                           target="_blank"
@@ -201,23 +309,11 @@ export function ChargesPage() {
                   </Tr>
                 ))}
               </tbody>
-            </Table>
-          )}
+          </Table>
         </Card>
       )}
 
       {modalGerar && <GerarCobrancaModal onClose={() => setModalGerar(false)} />}
-      {modalConfirmar && (
-        <ConfirmPaymentModal chargeId={modalConfirmar.id} amount={modalConfirmar.amount} onClose={() => setModalConfirmar(null)} />
-      )}
-      {cobrancaEmitida && (
-        <ChargeIssuedModal
-          charge={cobrancaEmitida}
-          customerName={clientes?.[cobrancaEmitida.customer] ?? ""}
-          customerPhone={clientesCompletos?.[cobrancaEmitida.customer]?.phone ?? ""}
-          onClose={() => setCobrancaEmitida(null)}
-        />
-      )}
     </div>
   )
 }

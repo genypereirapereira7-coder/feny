@@ -5,16 +5,19 @@ import {
   Globe,
   LayoutDashboard,
   LogOut,
+  Menu,
   Magnet,
   Receipt,
   Repeat,
   Settings,
+  TrendingDown,
   UserCog,
   Users,
 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom"
 import { PAINEL } from "../lib/rotas"
+import { ConviteInstalar } from "./ConviteInstalar"
 import { useAuth } from "../lib/auth"
 import type { Role } from "../lib/types"
 
@@ -35,6 +38,7 @@ const TITULO_ROTA: Record<string, string> = {
   [`${PAINEL}/financeiro/cobrancas`]: "Contas a receber",
   [`${PAINEL}/financeiro/assinaturas`]: "Recorrências",
   [`${PAINEL}/contratos`]: "Contratos",
+  [`${PAINEL}/financeiro/despesas`]: "Despesas",
   [`${PAINEL}/equipe`]: "Equipe",
   [`${PAINEL}/configuracoes`]: "Configurações",
 }
@@ -71,6 +75,7 @@ const GRUPOS_NAV: GrupoNav[] = [
     itens: [
       { to: `${PAINEL}/financeiro/cobrancas`, label: "Contas a receber", icon: Receipt, roles: ["ADMIN", "MANAGER", "FINANCE"] },
       { to: `${PAINEL}/financeiro/assinaturas`, label: "Recorrências", icon: Repeat, roles: ["ADMIN", "MANAGER", "FINANCE"] },
+      { to: `${PAINEL}/financeiro/despesas`, label: "Despesas", icon: TrendingDown, roles: ["ADMIN", "MANAGER", "FINANCE"] },
     ],
   },
   {
@@ -87,6 +92,8 @@ export function Layout() {
   const { user, logout } = useAuth()
   const location = useLocation()
   const [menuAberto, setMenuAberto] = useState(false)
+  const [gavetaAberta, setGavetaAberta] = useState(false)
+  const [conviteNaTela, setConviteNaTela] = useState(false)
 
   const grupos = GRUPOS_NAV.map((grupo) => ({
     ...grupo,
@@ -104,7 +111,21 @@ export function Layout() {
 
   return (
     <div className="flex min-h-screen bg-slate-950">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-900/40 px-3 py-4">
+      {/* No celular a barra lateral vira gaveta: 240px fixos numa tela de
+          390px não deixariam espaço pro conteúdo. */}
+      {gavetaAberta && (
+        <button
+          type="button"
+          aria-label="Fechar menu"
+          onClick={() => setGavetaAberta(false)}
+          className="fixed inset-0 z-30 bg-slate-950/70 md:hidden"
+        />
+      )}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-900 px-3 py-4 transition-transform duration-200 md:static md:z-auto md:translate-x-0 md:bg-slate-900/40 ${
+          gavetaAberta ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
         <Link to={PAINEL} className="mb-6 flex items-center gap-2 px-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-indigo-600 text-sm font-bold text-white">
             F
@@ -128,8 +149,11 @@ export function Layout() {
                       key={item.to}
                       to={item.to}
                       end={item.to === PAINEL}
+                      onClick={() => setGavetaAberta(false)}
                       className={({ isActive }) =>
-                        `flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
+                        // `py-2.5` no celular: 20px de altura é alvo curto
+                        // demais pra uma lista que se navega com o polegar.
+                        `flex items-center gap-2 rounded-md px-2 py-2.5 text-sm transition-colors active:bg-slate-700 sm:py-1.5 ${
                           isActive ? "bg-indigo-600 text-white" : "text-slate-300 hover:bg-slate-800"
                         }`
                       }
@@ -146,8 +170,18 @@ export function Layout() {
       </aside>
 
       <div className="flex flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-800 px-6 py-3">
-          <h1 className="text-sm font-medium text-slate-300">{tituloPagina}</h1>
+        <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3 md:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label="Abrir menu"
+              onClick={() => setGavetaAberta(true)}
+              className="-ml-1 rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200 md:hidden"
+            >
+              <Menu size={18} />
+            </button>
+            <h1 className="truncate text-sm font-medium text-slate-300">{tituloPagina}</h1>
+          </div>
 
           <div className="relative">
             <button
@@ -195,9 +229,12 @@ export function Layout() {
             )}
           </div>
         </header>
-        <main className="flex-1 p-6">
+        {/* `pb-safe` via env(): no iPhone em tela cheia, a barra de gestos
+            come os últimos pixels e esconderia o último botão da página. */}
+        <main className="flex-1 p-4 md:p-6" style={{ paddingBottom: conviteNaTela ? "11rem" : "max(1rem, env(safe-area-inset-bottom))" }}>
           <Outlet />
         </main>
+        <ConviteInstalar aoMudarVisibilidade={setConviteNaTela} />
       </div>
     </div>
   )

@@ -10,7 +10,7 @@ class NotifyTests(TestCase):
     def test_cria_notification_pending(self):
         notification = services.notify(
             channel=NotificationChannel.WHATSAPP, recipient="11999999999",
-            template="charge.issued", context={"x": "1"},
+            template="cobranca.detalhada", context={"x": "1"},
         )
         self.assertIsNotNone(notification)
         self.assertEqual(notification.status, NotificationStatus.PENDING)
@@ -24,7 +24,7 @@ class NotifyTests(TestCase):
 
 class DispatchPendingTests(TestCase):
     def _criar_pendente(self, **overrides):
-        dados = dict(channel=NotificationChannel.WHATSAPP, recipient="11999999999", template="charge.issued", context={})
+        dados = dict(channel=NotificationChannel.WHATSAPP, recipient="11999999999", template="cobranca.detalhada", context={})
         dados.update(overrides)
         return Notification.objects.create(**dados)
 

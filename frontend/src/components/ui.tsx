@@ -26,17 +26,28 @@ export function Button({
   }
   return (
     <button
-      className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${estilos[variant]} ${className}`}
+      // `min-h-11` (44px) é a medida que a Apple define como alvo mínimo de
+      // toque — abaixo disso o dedo erra. No desktop o botão volta ao
+      // tamanho compacto, onde o ponteiro acerta 30px sem esforço.
+      //
+      // `active:scale-[0.97]` é a resposta ao toque: sem ela, entre o dedo
+      // encostar e a tela mudar existe um silêncio que faz a pessoa tocar de
+      // novo, achando que não pegou.
+      className={`inline-flex min-h-11 items-center justify-center rounded-md px-3.5 py-2 text-sm font-medium transition-all duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 sm:min-h-0 sm:px-3 sm:py-1.5 ${estilos[variant]} ${className}`}
       {...props}
     />
   )
 }
 
+// No iOS, focar um campo com letra menor que 16px faz o Safari dar zoom na
+// página sozinho — e ele não volta: o resto da navegação fica deslocado, com
+// o conteúdo passando da borda. `text-base` (16px) no celular evita isso;
+// no desktop a letra volta a 14px, onde o zoom não existe.
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50 ${props.className ?? ""}`}
+      className={`w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2.5 text-base text-slate-100 sm:py-2 sm:text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50 ${props.className ?? ""}`}
     />
   )
 }
@@ -45,7 +56,7 @@ export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea
       {...props}
-      className={`w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50 ${props.className ?? ""}`}
+      className={`w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2.5 text-base text-slate-100 sm:py-2 sm:text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50 ${props.className ?? ""}`}
     />
   )
 }
@@ -54,7 +65,7 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={`w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-50 ${props.className ?? ""}`}
+      className={`w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2.5 text-base text-slate-100 sm:py-2 sm:text-sm focus:border-indigo-500 focus:outline-none disabled:opacity-50 ${props.className ?? ""}`}
     />
   )
 }
@@ -82,7 +93,10 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-center justify-between">
+    // `flex-wrap`: num celular o título e os botões não cabem na mesma linha,
+    // e sem quebrar o botão sairia pela borda direita — visível, mas fora do
+    // alcance do dedo.
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
       <h1 className="text-xl font-semibold text-slate-100">{title}</h1>
       {actions}
     </div>
@@ -252,7 +266,9 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
 
 export function Table({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-800">
+    // `rolagem-suave` (index.css) dá inércia ao arrasto e esconde a barra:
+    // sem ela, o dedo solta a rolagem no meio e a tabela parece travada.
+    <div className="rolagem-suave overflow-x-auto rounded-lg border border-slate-800">
       <table className="w-full text-left text-sm">{children}</table>
     </div>
   )
@@ -275,16 +291,31 @@ export function Td({ children, className = "", ...props }: TdHTMLAttributes<HTML
 }
 
 export function Tr({ children }: { children: ReactNode }) {
-  return <tr className="hover:bg-slate-900/60">{children}</tr>
+  // `active:` é o que o toque enxerga: `hover:` não existe no celular, então
+  // sem ele a linha não dá nenhum sinal de que recebeu o toque.
+  return <tr className="transition-colors hover:bg-slate-900/60 active:bg-slate-800/70">{children}</tr>
 }
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-slate-800 bg-slate-900 p-6 shadow-xl">
+    // No celular a caixa sobe de baixo e encosta nas bordas, como app
+    // nativo: centralizada e com margem, ela sobra pouco espaço pro
+    // formulário e o teclado cobre metade do que restou. No desktop
+    // continua centralizada, que é onde o olho procura.
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
+      <div
+        className="animar-subida max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border border-slate-800 bg-slate-900 p-5 shadow-xl sm:max-h-[90vh] sm:max-w-lg sm:rounded-lg sm:p-6"
+        style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+      >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-100">{title}</h2>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-200">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            // Alvo de 44px: um "✕" de 14px é impossível de acertar com o dedo.
+            className="-m-2 flex h-11 w-11 items-center justify-center text-slate-400 transition-colors active:text-slate-100 sm:h-auto sm:w-auto sm:hover:text-slate-200"
+          >
             ✕
           </button>
         </div>

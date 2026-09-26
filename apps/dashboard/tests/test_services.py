@@ -124,3 +124,79 @@ class BuildSummaryRoleDispatchTests(DashboardServicesTestCase):
         suporte = User.objects.create_user(username="s1", password="senha-forte-123", role=Role.SUPPORT)
         resultado = services.build_summary(suporte)
         self.assertEqual(set(resultado), {"projects"})
+
+
+class SobrouNoMesTests(DashboardServicesTestCase):
+    """"Sobrou" é entrou menos saiu no mês. Sem o lado da despesa, o painel
+    chamaria faturamento de resultado — e boa parte desse dinheiro já tem
+    dono antes de chegar (hospedagem, domínio, taxa do Mercado Pago)."""
+
+    def setUp(self):
+        super().setUp()
+        from django.utils import timezone
+
+        self.agora = timezone.now()
+        # Data LOCAL, não a de UTC. `finance_summary` compara vencimento com
+        # `timezone.localdate()`, e entre 21h e meia-noite em São Paulo o UTC
+        # já virou o dia — a despesa nascia "amanhã" e sumia do "a pagar".
+        # O teste passava o dia inteiro e quebrava só à noite.
+        self.hoje = timezone.localdate()
+
+    def _receita(self, valor):
+        from apps.finance.models import Payment, Revenue, RevenueSource
+
+        cobranca = Charge.objects.create(
+            customer=self.cliente, charge_type=ChargeType.RECURRING, amount=Decimal(valor),
+            due_date=self.hoje, payment_method=PaymentMethod.PIX,
+            status=ChargeStatus.PAID, paid_at=self.agora,
+        )
+        pagamento = Payment.objects.create(
+            charge=cobranca, amount=Decimal(valor), external_id=f"r-{cobranca.id}",
+            method="pix", paid_at=self.agora, raw_payload={},
+        )
+        Revenue.objects.create(source=RevenueSource.OTHER, payment=pagamento,
+                               amount=Decimal(valor), received_at=self.agora)
+
+    def _despesa(self, valor, *, paga=True):
+        from apps.finance.models import Expense
+
+        return Expense.objects.create(
+            category="Infra", description="Hospedagem", amount=Decimal(valor),
+            due_date=self.hoje, created_by=self.gerente,
+            status=Expense.Status.PAID if paga else Expense.Status.PENDING,
+            paid_at=self.agora if paga else None,
+        )
+
+    def test_sobrou_e_o_que_entrou_menos_o_que_saiu(self):
+        self._receita("1000.00")
+        self._despesa("300.00")
+
+        resumo = services.finance_summary()
+
+        self.assertEqual(Decimal(resumo["month_in"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(resumo["month_out"]), Decimal("300.00"))
+        self.assertEqual(Decimal(resumo["month_left"]), Decimal("700.00"))
+
+    def test_despesa_ainda_nao_paga_nao_entra_no_saiu(self):
+        """Ela é compromisso, não saída — aparece em "a pagar"."""
+        self._receita("1000.00")
+        self._despesa("300.00", paga=False)
+
+        resumo = services.finance_summary()
+
+        self.assertEqual(Decimal(resumo["month_out"]), Decimal("0.00"))
+        self.assertEqual(Decimal(resumo["month_left"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(resumo["payable_pending"]), Decimal("300.00"))
+
+    def test_mes_no_vermelho_aparece_negativo(self):
+        """Mês em que saiu mais do que entrou precisa mostrar isso, não zero."""
+        self._receita("200.00")
+        self._despesa("500.00")
+
+        self.assertEqual(Decimal(services.finance_summary()["month_left"]), Decimal("-300.00"))
+
+    def test_mes_sem_movimento_nao_quebra(self):
+        resumo = services.finance_summary()
+
+        self.assertEqual(Decimal(resumo["month_in"]), Decimal("0"))
+        self.assertEqual(Decimal(resumo["month_left"]), Decimal("0"))

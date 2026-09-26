@@ -88,7 +88,7 @@ export function TeamPage() {
                 <tr>
                   <Th>Usuário</Th>
                   <Th>Papel</Th>
-                  <Th>2FA</Th>
+                  <Th className="hidden sm:table-cell">2FA</Th>
                   <Th>Status</Th>
                   {podeAdministrar && <Th>Ações</Th>}
                 </tr>
@@ -101,7 +101,7 @@ export function TeamPage() {
                       <p className="text-xs text-slate-500">{pessoa.email || pessoa.username}</p>
                     </Td>
                     <Td>{NOME_PAPEL[pessoa.role]}</Td>
-                    <Td>{pessoa.two_factor_enabled ? "Ativo" : "Não configurado"}</Td>
+                    <Td className="hidden sm:table-cell">{pessoa.two_factor_enabled ? "Ativo" : "Não configurado"}</Td>
                     <Td>
                       <span className={pessoa.is_active ? "text-emerald-400" : "text-slate-500"}>
                         {pessoa.is_active ? "Ativo" : "Inativo"}

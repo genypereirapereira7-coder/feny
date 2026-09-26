@@ -119,10 +119,10 @@ export function CustomersPage() {
                   <Th className="cursor-pointer hover:text-slate-200" onClick={() => alternarOrdenacao("legal_name")}>
                     Nome <IconeOrdenacao ordenacao={ordenacao} campo="legal_name" />
                   </Th>
-                  <Th>Tipo</Th>
-                  <Th>Documento</Th>
+                  <Th className="hidden sm:table-cell">Tipo</Th>
+                  <Th className="hidden sm:table-cell">Documento</Th>
                   <Th>Contato</Th>
-                  <Th className="cursor-pointer hover:text-slate-200" onClick={() => alternarOrdenacao("created_at")}>
+                  <Th className="hidden cursor-pointer hover:text-slate-200 sm:table-cell" onClick={() => alternarOrdenacao("created_at")}>
                     Criado em <IconeOrdenacao ordenacao={ordenacao} campo="created_at" />
                   </Th>
                   <Th>Ações</Th>
@@ -134,15 +134,15 @@ export function CustomersPage() {
                     <Td className="cursor-pointer font-medium text-slate-100" onClick={() => navigate(`/clientes/${cliente.id}`)}>
                       {cliente.legal_name}
                     </Td>
-                    <Td>{RAZAO_KIND[cliente.kind]}</Td>
-                    <Td className="font-mono text-xs">{cliente.document}</Td>
+                    <Td className="hidden sm:table-cell">{RAZAO_KIND[cliente.kind]}</Td>
+                    <Td className="hidden sm:table-cell font-mono text-xs">{cliente.document}</Td>
                     <Td>
                       <div className="text-xs text-slate-400">
                         {cliente.email && <div>{cliente.email}</div>}
                         {cliente.phone && <div>{cliente.phone}</div>}
                       </div>
                     </Td>
-                    <Td className="text-xs text-slate-500">
+                    <Td className="hidden sm:table-cell text-xs text-slate-500">
                       {new Date(cliente.created_at).toLocaleDateString("pt-BR")}
                     </Td>
                     <Td>

@@ -33,6 +33,9 @@ urlpatterns = [
     # o que o cliente lê tem que vir do servidor, exatamente como está
     # guardado, sem depender de JavaScript. Precisa vir antes do catch-all.
     path("", include("apps.contracts.urls")),
+    # Comprovante público — mesma ideia do contrato: link sem senha, que o
+    # cliente abre no celular e imprime. Antes do catch-all do SPA.
+    path("", include("apps.finance.urls")),
 ]
 
 if settings.DEBUG:

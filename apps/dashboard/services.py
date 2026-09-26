@@ -13,7 +13,14 @@ from django.db.models import Count, Sum
 from django.utils import timezone
 
 from apps.customers.models import BillingType, Customer
-from apps.finance.models import Charge, ChargeStatus, RecurringSubscription, SubscriptionStatus
+from apps.finance.models import (
+    Charge,
+    ChargeStatus,
+    Expense,
+    RecurringSubscription,
+    Revenue,
+    SubscriptionStatus,
+)
 from apps.projects.models import Project, ProjectStatus
 from apps.users.models import Role
 
@@ -45,9 +52,12 @@ def customers_summary() -> dict:
 
 
 def finance_summary() -> dict:
-    """O que importa no fluxo da Feny: o que há pra receber, o que venceu e
-    quanto entra todo mês pelas recorrências. Receita/despesa/comissão saíram
-    junto com as telas que não são mais usadas."""
+    """O que importa no fluxo da Feny: o que há pra receber, o que venceu,
+    quanto entra todo mês pelas recorrências — e quanto sobrou.
+
+    "Sobrou" é entrou menos saiu no mês corrente. Sem o lado da despesa, o
+    painel mostraria faturamento chamando de resultado, e boa parte desse
+    dinheiro já tem dono antes de chegar."""
     hoje = timezone.localdate()
 
     a_receber = Charge.objects.filter(status__in=(ChargeStatus.PENDING, ChargeStatus.PROCESSING)).aggregate(
@@ -64,11 +74,31 @@ def finance_summary() -> dict:
         total=Sum("amount"),
     )["total"] or _ZERO
 
+    # Entrou e saiu no mês corrente. É o par que transforma "faturamento" em
+    # "lucro": sem a despesa do lado, o painel mostra dinheiro que em boa
+    # parte já tem dono (hospedagem, domínio, taxa do Mercado Pago).
+    inicio_do_mes = _inicio_do_mes()
+    entrou = Revenue.objects.filter(received_at__date__gte=inicio_do_mes).aggregate(
+        total=Sum("amount"),
+    )["total"] or _ZERO
+    saiu = Expense.objects.filter(
+        status=Expense.Status.PAID, paid_at__date__gte=inicio_do_mes,
+    ).aggregate(total=Sum("amount"))["total"] or _ZERO
+
+    # Despesa já lançada e ainda não paga: é compromisso do mês, não sobra.
+    a_pagar = Expense.objects.filter(
+        status=Expense.Status.PENDING, due_date__lte=hoje,
+    ).aggregate(total=Sum("amount"))["total"] or _ZERO
+
     return {
         "receivable_pending": str(a_receber),
         "overdue_total": str(vencidas_agregado["total"] or _ZERO),
         "overdue_count": vencidas_agregado["quantidade"],
         "monthly_recurring": str(mensal),
+        "month_in": str(entrou),
+        "month_out": str(saiu),
+        "month_left": str(entrou - saiu),
+        "payable_pending": str(a_pagar),
     }
 
 

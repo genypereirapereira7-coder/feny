@@ -14,3 +14,91 @@ body {
   background-color: var(--color-indigo-500);
   color: white;
 }
+
+/* --- Comportamento de toque ---------------------------------------------
+   Três coisas que só aparecem no celular e que, juntas, são a diferença
+   entre "parece um site" e "parece um app". */
+
+/* 1. O atraso de 300ms. Navegador de celular espera pra ver se o toque vira
+      um duplo-toque de zoom antes de disparar o clique. Todo botão do
+      sistema fica lento por causa dessa espera, e a pessoa acha que não
+      funcionou e toca de novo. */
+button,
+a,
+[role="button"],
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* 2. O retângulo cinza que o Android pinta por cima do que você toca. Ele
+      ignora o formato do botão (aparece quadrado num botão redondo) e some
+      depois do dedo sair — com as animações de `active:` abaixo, ele só
+      atrapalha. */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 3. O "arrastão" elástico da página inteira. No app instalado, puxar a tela
+      e ver o fundo do navegador quebra a ilusão de aplicativo. */
+html {
+  overscroll-behavior-y: none;
+}
+
+/* Rolagem suave onde ela é horizontal (abas, tabelas): sem isto o dedo
+   solta a rolagem no meio, em vez de parar encaixado. */
+.rolagem-suave {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.rolagem-suave::-webkit-scrollbar {
+  display: none;
+}
+
+/* Quem prefere menos movimento não recebe movimento. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A caixa sobe de baixo em vez de aparecer do nada. É a diferença entre uma
+   tela que "troca" e uma que se move — e o movimento diz de onde ela veio,
+   então fechar arrastando pra baixo fica óbvio. */
+@keyframes subir {
+  from {
+    transform: translateY(12%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animar-subida {
+  animation: subir 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (min-width: 640px) {
+  /* No desktop ela já está no centro: subir não faz sentido, só um respiro. */
+  .animar-subida {
+    animation: aparecer 140ms ease-out;
+  }
+}
+
+@keyframes aparecer {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

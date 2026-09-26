@@ -66,7 +66,7 @@ class CustomerSerializer(serializers.ModelSerializer):
         model = Customer
         fields = (
             "id", "kind", "legal_name", "document", "email", "phone",
-            "preferred_payment_method", "billing_type", "project_type", "project_notes",
+            "preferred_payment_method", "billing_type", "project_type", "project_notes", "reminders_paused",
             "recurring_amount", "recurring_due_date", "recurrence_type", "recurring",
             "fixed_total_amount",
             "created_by", "contacts", "created_at", "updated_at",

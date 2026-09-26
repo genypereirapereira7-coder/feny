@@ -121,9 +121,9 @@ export function LeadsPage() {
                 <tr>
                   <Th>Contato</Th>
                   <Th>Precisa de</Th>
-                  <Th>Faixa</Th>
+                  <Th className="hidden sm:table-cell">Faixa</Th>
                   <Th>Status</Th>
-                  <Th>Chegou em</Th>
+                  <Th className="hidden sm:table-cell">Chegou em</Th>
                 </tr>
               </thead>
               <tbody>
@@ -137,11 +137,11 @@ export function LeadsPage() {
                       </p>
                     </Td>
                     <Td className="text-sm">{lead.service_type_display}</Td>
-                    <Td className="text-xs text-slate-400">{lead.budget_range_display}</Td>
+                    <Td className="hidden sm:table-cell text-xs text-slate-400">{lead.budget_range_display}</Td>
                     <Td>
                       <StatusBadge status={lead.status} label={ROTULO_STATUS[lead.status]} />
                     </Td>
-                    <Td className="text-xs text-slate-500">
+                    <Td className="hidden sm:table-cell text-xs text-slate-500">
                       {new Date(lead.created_at).toLocaleDateString("pt-BR")}
                     </Td>
                   </Tr>

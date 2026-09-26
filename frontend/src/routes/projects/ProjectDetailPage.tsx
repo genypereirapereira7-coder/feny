@@ -1,30 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft } from "lucide-react"
-import { useState } from "react"
+import { ArrowLeft, SkipForward } from "lucide-react"
 import { useNavigate, useParams } from "react-router-dom"
-import { PAINEL } from "../../lib/rotas"
-import { DocumentsPanel } from "../../components/DocumentsPanel"
-import { ProjectTimeline } from "../../components/ProjectTimeline"
-import {
-  Button,
-  Card,
-  EmptyState,
-  ErrorState,
-  ROTULO_TIPO_COBRANCA,
-  Spinner,
-  StatusBadge,
-  Table,
-  Td,
-  Th,
-  Tr,
-} from "../../components/ui"
+
+import { FluxoProjeto } from "../../components/FluxoProjeto"
+import { Button, Card, ErrorState, Spinner, StatusBadge } from "../../components/ui"
 import { api } from "../../lib/api"
-import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
+import { PAINEL } from "../../lib/rotas"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
 import { useLookup } from "../../lib/useLookup"
-import type { Charge, Customer, PaginatedResponse, Project, ProjectStatus, User } from "../../lib/types"
+import type { Customer, Project, ProjectStatus, User } from "../../lib/types"
 
+/** A ação natural de cada etapa — a que o sistema sabe nomear com precisão.
+ *  Quando não há uma, sobra o avanço manual, que serve pra qualquer etapa. */
 const PROXIMA_ACAO: Partial<Record<ProjectStatus, { rota: string; label: string }>> = {
   INITIAL_PAYMENT_CONFIRMED: { rota: "start-development", label: "Iniciar desenvolvimento" },
   IN_DEVELOPMENT: { rota: "complete-development", label: "Concluir desenvolvimento" },
@@ -33,15 +21,20 @@ const PROXIMA_ACAO: Partial<Record<ProjectStatus, { rota: string; label: string 
   DELIVERED: { rota: "enter-maintenance", label: "Entrar em manutenção" },
 }
 
-type Aba = "geral" | "financeiro" | "documentos"
+/** Etapas em que o sistema espera um evento externo (pagamento) pra andar
+ *  sozinho. São justamente as que travam quando o cliente paga por fora. */
+const ESPERA_EVENTO: ProjectStatus[] = [
+  "APPROVED",
+  "AWAITING_INITIAL_PAYMENT",
+  "AWAITING_FINAL_PAYMENT",
+  "ACCEPTED",
+]
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { user } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [aba, setAba] = useState<Aba>("geral")
 
   const { data: projeto, isLoading, isError } = useQuery({
     queryKey: ["project", id],
@@ -54,25 +47,21 @@ export function ProjectDetailPage() {
     mutationFn: (rota: string) => api.post(`/projects/${id}/${rota}/`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["project", id] })
+      queryClient.invalidateQueries({ queryKey: ["projects"] })
       toast.success("Projeto atualizado.")
     },
     onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível avançar o projeto.")),
   })
 
-  const vePainelFinanceiro = user && ["ADMIN", "MANAGER", "FINANCE"].includes(user.role)
-
   if (isLoading) return <Spinner />
   if (isError || !projeto) return <ErrorState message="Não foi possível carregar este projeto." />
 
   const proxima = PROXIMA_ACAO[projeto.status]
-  const abas: { id: Aba; label: string }[] = [
-    { id: "geral", label: "Visão geral" },
-    ...(vePainelFinanceiro ? ([{ id: "financeiro", label: "Financeiro" }] as const) : []),
-    { id: "documentos", label: "Documentos" },
-  ]
+  const podeAvancarNaMao = projeto.status !== "DELIVERED" && projeto.status !== "MAINTENANCE"
+  const travadoEsperandoEvento = ESPERA_EVENTO.includes(projeto.status)
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-4xl">
       <button
         type="button"
         onClick={() => navigate(`${PAINEL}/projetos`)}
@@ -81,7 +70,7 @@ export function ProjectDetailPage() {
         <ArrowLeft size={14} /> Projetos
       </button>
 
-      <div className="mb-6 flex items-start justify-between">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-100">{projeto.name}</h1>
           <p className="mt-1 text-sm text-slate-500">{clientes?.[projeto.customer] ?? projeto.customer}</p>
@@ -92,111 +81,88 @@ export function ProjectDetailPage() {
         </div>
       </div>
 
-      <div className="mb-6 flex gap-1 border-b border-slate-800">
-        {abas.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setAba(item.id)}
-            className={`border-b-2 px-3 py-2 text-sm font-medium ${
-              aba === item.id
-                ? "border-indigo-500 text-slate-100"
-                : "border-transparent text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <div className="grid gap-6 sm:grid-cols-[1.4fr_1fr]">
+        <Card className="p-5">
+          <p className="mb-5 text-sm font-medium text-slate-300">Onde este projeto está</p>
+          <FluxoProjeto status={projeto.status} />
 
-      {aba === "geral" && (
-        <div className="grid gap-6 sm:grid-cols-[1fr_2fr]">
-          <Card className="space-y-3 p-4">
-            <p className="text-sm font-medium text-slate-300">Informações</p>
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Responsável</dt>
-                <dd className="text-slate-200">{usuarios?.[projeto.responsible] ?? "—"}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Previsão de entrega</dt>
-                <dd className="text-slate-200">
-                  {projeto.expected_delivery_at
-                    ? new Date(`${projeto.expected_delivery_at}T00:00:00`).toLocaleDateString("pt-BR")
-                    : "—"}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Entregue em</dt>
-                <dd className="text-slate-200">
-                  {projeto.delivered_at ? new Date(projeto.delivered_at).toLocaleDateString("pt-BR") : "—"}
-                </dd>
-              </div>
-            </dl>
-            {projeto.description && (
-              <div>
-                <p className="mb-1 text-xs text-slate-500">Descrição</p>
-                <p className="text-sm text-slate-300">{projeto.description}</p>
-              </div>
-            )}
+          <div className="mt-6 space-y-2 border-t border-slate-800 pt-4">
             {proxima && (
-              <Button className="w-full" disabled={avancar.isPending} onClick={() => avancar.mutate(proxima.rota)}>
+              <Button
+                className="w-full"
+                disabled={avancar.isPending}
+                onClick={() => avancar.mutate(proxima.rota)}
+              >
                 {proxima.label}
               </Button>
             )}
-          </Card>
 
-          <Card className="p-4">
-            <p className="mb-4 text-sm font-medium text-slate-300">Linha do tempo</p>
-            <ProjectTimeline status={projeto.status} />
-          </Card>
-        </div>
-      )}
+            {podeAvancarNaMao && (
+              <>
+                <Button
+                  variant="secondary"
+                  className="flex w-full items-center justify-center gap-2"
+                  disabled={avancar.isPending}
+                  onClick={() => {
+                    if (window.confirm("Empurrar o projeto para a próxima etapa? Isso fica registrado como avanço manual.")) {
+                      avancar.mutate("avancar-etapa")
+                    }
+                  }}
+                >
+                  <SkipForward size={14} />
+                  Avançar etapa na mão
+                </Button>
+                <p className="text-xs leading-relaxed text-slate-500">
+                  {travadoEsperandoEvento
+                    ? "Esta etapa só anda sozinha quando o pagamento é confirmado. Se o cliente pagou por fora, use o avanço manual."
+                    : "Use quando o sistema não tem como saber que a etapa terminou."}
+                </p>
+              </>
+            )}
+          </div>
+        </Card>
 
-      {aba === "financeiro" && vePainelFinanceiro && <AbaFinanceiro projectId={projeto.id} />}
-      {aba === "documentos" && <DocumentsPanel projectId={projeto.id} />}
+        <Card className="space-y-4 p-5">
+          <p className="text-sm font-medium text-slate-300">Informações</p>
+          <dl className="space-y-2.5 text-sm">
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate-500">Responsável</dt>
+              <dd className="text-right text-slate-200">{usuarios?.[projeto.responsible] ?? "—"}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate-500">Previsão de entrega</dt>
+              <dd className="text-right text-slate-200">
+                {projeto.expected_delivery_at
+                  ? new Date(`${projeto.expected_delivery_at}T00:00:00`).toLocaleDateString("pt-BR")
+                  : "—"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate-500">Entregue em</dt>
+              <dd className="text-right text-slate-200">
+                {projeto.delivered_at ? new Date(projeto.delivered_at).toLocaleDateString("pt-BR") : "—"}
+              </dd>
+            </div>
+          </dl>
+
+          {projeto.description && (
+            <div className="border-t border-slate-800 pt-3">
+              <p className="mb-1 text-xs text-slate-500">Descrição</p>
+              <p className="text-sm leading-relaxed text-slate-300">{projeto.description}</p>
+            </div>
+          )}
+
+          <div className="border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              onClick={() => navigate(`${PAINEL}/clientes/${projeto.customer}`)}
+              className="text-sm text-indigo-400 hover:underline"
+            >
+              Ver ficha do cliente →
+            </button>
+          </div>
+        </Card>
+      </div>
     </div>
-  )
-}
-
-function AbaFinanceiro({ projectId }: { projectId: string }) {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["charges", "project", projectId],
-    queryFn: async () =>
-      (await api.get<PaginatedResponse<Charge>>("/finance/charges/", { params: { project: projectId } })).data,
-  })
-
-  if (isLoading) return <Spinner />
-  if (isError) return <ErrorState />
-
-  return (
-    <Card>
-      {!data || data.results.length === 0 ? (
-        <EmptyState message="Nenhuma cobrança deste projeto ainda." />
-      ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Tipo</Th>
-              <Th>Valor</Th>
-              <Th>Vencimento</Th>
-              <Th>Status</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.results.map((cobranca) => (
-              <Tr key={cobranca.id}>
-                <Td>{ROTULO_TIPO_COBRANCA[cobranca.charge_type] ?? cobranca.charge_type}</Td>
-                <Td className="font-medium text-slate-100">{formatBRL(cobranca.amount)}</Td>
-                <Td>{cobranca.due_date}</Td>
-                <Td>
-                  <StatusBadge status={cobranca.status} />
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      )}
-    </Card>
   )
 }

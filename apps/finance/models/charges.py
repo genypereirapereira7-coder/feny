@@ -67,3 +67,45 @@ class Charge(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.get_charge_type_display()} — {self.customer.legal_name} — {self.get_status_display()}"
+
+
+class ReminderKind(models.TextChoices):
+    """A régua de cobrança, do mais gentil ao mais firme.
+
+    Para em 15 dias de propósito. Robô cobrando para sempre estraga relação —
+    daquele ponto em diante o caso precisa de gente, e o sistema avisa no
+    painel em vez de continuar mandando mensagem.
+    """
+
+    ANTES_3 = "ANTES_3", "3 dias antes do vencimento"
+    NO_DIA = "NO_DIA", "No dia do vencimento"
+    ATRASO_3 = "ATRASO_3", "3 dias de atraso"
+    ATRASO_7 = "ATRASO_7", "7 dias de atraso"
+    ATRASO_15 = "ATRASO_15", "15 dias de atraso"
+
+
+class ChargeReminder(BaseModel):
+    """Registro de um lembrete já enviado.
+
+    Existe por um motivo só: nunca mandar o mesmo lembrete duas vezes. A
+    garantia é do banco (`unique_together`), não do código — o cron pode
+    rodar duas vezes no dia, e o cliente receber a mesma cobrança em duplicata
+    é pior do que não receber nenhuma.
+
+    Também é o histórico que aparece na tela: antes de ligar pro cliente, dá
+    pra ver o que ele já recebeu.
+    """
+
+    charge = models.ForeignKey("finance.Charge", related_name="reminders", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=20, choices=ReminderKind.choices)
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "finance_charge_reminder"
+        ordering = ["sent_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["charge", "kind"], name="lembrete_unico_por_cobranca"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} — {self.charge}"

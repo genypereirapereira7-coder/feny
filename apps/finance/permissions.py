@@ -31,7 +31,8 @@ class ChargePermission(BasePermission):
         # pro cliente), então o gerente também pode — junto de listar/ver.
         # `conferir_pagamentos` só pergunta ao Mercado Pago e confirma o que já
         # foi pago de verdade: não inventa estado, então entra no mesmo grupo.
-        if view.action in ("list", "retrieve", "send_whatsapp", "conferir_pagamentos"):
+        # `reenviar_comprovante` reenvia um documento que já existe — não cria nada.
+        if view.action in ("list", "retrieve", "send_whatsapp", "conferir_pagamentos", "reenviar_comprovante"):
             return user.role in (*_PODE_GERENCIAR, Role.MANAGER)
         return user.role in _PODE_GERENCIAR
 

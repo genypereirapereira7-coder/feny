@@ -1,6 +1,7 @@
 """Configurações comuns a todos os ambientes. Nada de segredo com valor real
 aqui dentro — tudo vem de variável de ambiente (ver ARCHITECTURE.md §13)."""
 
+import mimetypes
 import os
 from datetime import timedelta
 from pathlib import Path
@@ -169,6 +170,18 @@ FRONTEND_DIST_DIR = BASE_DIR / "frontend_dist"
 if FRONTEND_DIST_DIR.is_dir():
     WHITENOISE_ROOT = FRONTEND_DIST_DIR
 
+# O Python não conhece `.webmanifest`, então o manifesto do PWA sairia como
+# `application/octet-stream` — e o Chrome recusa instalar o app quando o tipo
+# não é `application/manifest+json`. Estas duas linhas são o que faz o botão
+# "instalar" aparecer no celular.
+#
+# São duas porque o whitenoise mantém um registro próprio de tipos, montado
+# na inicialização: `mimetypes.add_type` sozinho não o alcança
+# (`WHITENOISE_MIMETYPES`), e o registro do Python sozinho não cobre quem
+# serve o arquivo fora dele.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
+
 # Dev: filesystem local. Produção: trocar por storage externo (S3-compatível)
 # via STORAGES["default"] — sem tocar em apps/documents/models.py (ARCHITECTURE.md §14).
 MEDIA_URL = "media/"
@@ -307,3 +320,9 @@ FENY_CNPJ = env("FENY_CNPJ", default="")
 # que é um padrão melhor do que endereço chutado.
 FENY_ENDERECO = env("FENY_ENDERECO", default="")
 FENY_COMARCA = env("FENY_COMARCA", default="")
+
+
+# Endereço público do sistema. Entra em link que sai daqui pra fora — comprovante
+# no WhatsApp, principalmente. Vazio em dev: o link fica relativo e ainda
+# abre no navegador, só não serve pra colar numa mensagem.
+SITE_BASE_URL = env("SITE_BASE_URL", default="")

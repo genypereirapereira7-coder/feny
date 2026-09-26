@@ -11,6 +11,9 @@
 
 (*) "relacionado" = o vendedor do orçamento que originou o projeto.
 
+"Avançar etapa na mão" (`avancar-etapa`) é só admin/gerente: ela atravessa as
+etapas de pagamento, e isso é decisão de quem responde pelo dinheiro.
+
 "Avançar etapa" cobre as ações de domínio expostas na API — `start-development`,
 `complete-development`, `accept`, `mark-delivered`, `enter-maintenance` — que
 seguem a mesma regra de "editar": admin/gerente sempre, desenvolvedor só se
@@ -34,6 +37,10 @@ _ACOES_DE_AVANCO = (
     "update", "partial_update",
     "start_development", "complete_development", "accept", "mark_delivered", "enter_maintenance",
 )
+# Avanço manual é só de admin/gerente, e não do desenvolvedor: ele atravessa
+# as etapas de pagamento, que são decisão de quem responde pelo dinheiro — não
+# de quem entrega o código.
+_ACOES_DE_AVANCO_MANUAL = ("avancar_etapa",)
 
 
 class ProjectPermission(BasePermission):
@@ -45,6 +52,8 @@ class ProjectPermission(BasePermission):
         if view.action in ("list", "retrieve"):
             return True
         if view.action == "create":
+            return user.role in _PODE_GERENCIAR
+        if view.action in _ACOES_DE_AVANCO_MANUAL:
             return user.role in _PODE_GERENCIAR
         if view.action in _ACOES_DE_AVANCO:
             return user.role in (*_PODE_GERENCIAR, Role.DEVELOPER)

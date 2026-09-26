@@ -10,11 +10,14 @@ saem como `[PREENCHER: ...]` de propósito, bem visível, pra ninguém mandar um
 contrato pro cliente com lacuna sem perceber.
 """
 
-from decimal import Decimal
 
 from django.conf import settings
 
+from apps.core.formatacao import formatar_reais
+
 from apps.contracts.models import CodeOwnership, Contract
+
+__all__ = ["formatar_reais", "identificacao_da_feny", "montar_corpo"]
 
 
 _UNIDADES = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove",
@@ -99,16 +102,6 @@ def _foro() -> str:
     """
     comarca = getattr(settings, "FENY_COMARCA", "")
     return f"da comarca de {comarca}" if comarca else "da comarca do domicílio da CONTRATANTE"
-
-
-def formatar_reais(valor: "Decimal | None") -> str:
-    """R$ 1.350,00 — separador de milhar e vírgula decimal, como se escreve
-    em contrato no Brasil."""
-    if valor is None:
-        return "conforme proposta comercial"
-    inteiro, centavos = f"{valor:.2f}".split(".")
-    with_dots = f"{int(inteiro):,}".replace(",", ".")
-    return f"R$ {with_dots},{centavos}"
 
 
 def _identificacao_do_cliente(customer) -> str:
