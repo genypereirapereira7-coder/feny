@@ -1,13 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type FormEvent, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   Button,
   Card,
   EmptyState,
   ErrorState,
-  Field,
-  Modal,
   PageHeader,
   Select,
   Spinner,
@@ -24,7 +22,7 @@ import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
 import { useLookup } from "../../lib/useLookup"
-import type { Charge, ChargeStatus, Customer, PaginatedResponse, Project } from "../../lib/types"
+import type { Charge, ChargeStatus, Customer, PaginatedResponse } from "../../lib/types"
 
 const TODOS_STATUS: ChargeStatus[] = ["PENDING", "PROCESSING", "PAID", "OVERDUE", "CANCELLED", "FAILED"]
 
@@ -33,7 +31,6 @@ export function ChargesPage() {
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [modalGerar, setModalGerar] = useState(false)
   const [filtroStatus, setFiltroStatus] = useState("")
   const [filtroCliente, setFiltroCliente] = useState("")
 
@@ -121,7 +118,6 @@ export function ChargesPage() {
               <Button variant="secondary" disabled={conferir.isPending} onClick={() => conferir.mutate()}>
                 {conferir.isPending ? "Conferindo…" : "Conferir pagamentos"}
               </Button>
-              <Button onClick={() => setModalGerar(true)}>Gerar cobrança</Button>
             </div>
           )
         }
@@ -313,72 +309,6 @@ export function ChargesPage() {
         </Card>
       )}
 
-      {modalGerar && <GerarCobrancaModal onClose={() => setModalGerar(false)} />}
     </div>
-  )
-}
-
-function GerarCobrancaModal({ onClose }: { onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const { data: projetos } = useQuery({
-    queryKey: ["projects", "for-charge"],
-    queryFn: async () => (await api.get<PaginatedResponse<Project>>("/projects/")).data,
-  })
-  const [project, setProject] = useState("")
-  const [tipo, setTipo] = useState<"create-initial" | "create-final">("create-initial")
-  const [erro, setErro] = useState<string | null>(null)
-
-  const mutation = useMutation({
-    mutationFn: () => api.post(`/finance/charges/${tipo}/`, { project }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["charges"] })
-      onClose()
-    },
-    onError: (erroRequisicao: unknown) => {
-      const dados = (erroRequisicao as { response?: { data?: Record<string, unknown> } })?.response?.data
-      const detail = dados && "detail" in dados ? String(dados.detail) : undefined
-      setErro(detail ?? "Não foi possível gerar a cobrança — confira se o projeto está na etapa certa.")
-    },
-  })
-
-  return (
-    <Modal title="Gerar cobrança" onClose={onClose}>
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault()
-          setErro(null)
-          mutation.mutate()
-        }}
-        className="space-y-3"
-      >
-        <Field label="Tipo">
-          <Select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)}>
-            <option value="create-initial">Sinal (30%) — projeto recém aprovado</option>
-            <option value="create-final">Saldo (70%) — projeto aceito pelo cliente</option>
-          </Select>
-        </Field>
-        <Field label="Projeto">
-          <Select value={project} onChange={(e) => setProject(e.target.value)} required>
-            <option value="">Selecione…</option>
-            {projetos?.results.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-
-        {erro && <p className="text-sm text-red-400">{erro}</p>}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? "Gerando…" : "Gerar cobrança"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
   )
 }

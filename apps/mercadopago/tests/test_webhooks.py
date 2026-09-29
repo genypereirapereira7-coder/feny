@@ -4,13 +4,11 @@ from unittest.mock import patch
 from rest_framework.test import APITestCase
 
 from apps.audit.models import AuditLog, ExternalWebhookEvent
-from apps.core.choices import PaymentMethod, ProjectType
+from apps.core.choices import PaymentMethod
 from apps.customers.models import Customer, CustomerKind
 from apps.finance import services as finance_services
-from apps.finance.models import ChargeStatus, Commission, Payment
+from apps.finance.models import Charge, ChargeStatus, ChargeType, Commission, Payment
 from apps.mercadopago.exceptions import MercadoPagoError
-from apps.projects.models import Project, ProjectStatus
-from apps.quotations.models import Quotation, QuotationStatus
 from apps.users.models import Role, User
 
 _URL = "/api/webhooks/mercadopago/"
@@ -27,17 +25,11 @@ class MercadoPagoWebhookTestCase(APITestCase):
             kind=CustomerKind.INDIVIDUAL, legal_name="Fulano", document="11144477735",
             preferred_payment_method=PaymentMethod.BOLETO, created_by=self.vendedor,
         )
-        self.orcamento = Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="Site institucional", amount="10000.00",
-            status=QuotationStatus.APPROVED, decided_by=self.gerente,
+        self.cobranca = Charge.objects.create(
+            customer=self.cliente, charge_type=ChargeType.INITIAL, percentage=Decimal("30.00"),
+            amount=Decimal("3000.00"), due_date="2026-09-10", payment_method=PaymentMethod.BOLETO,
+            status=ChargeStatus.PENDING,
         )
-        self.projeto = Project.objects.create(
-            customer=self.cliente, quotation=self.orcamento, name="Site institucional",
-            project_type=ProjectType.WEBSITE, responsible=self.dev, amount=Decimal("10000.00"),
-            status=ProjectStatus.APPROVED,
-        )
-        self.cobranca = finance_services.create_initial_charge(self.projeto, self.financeiro)
 
     def _payload(self, mp_id="mp-payment-1"):
         return {"type": "payment", "data": {"id": mp_id}}
@@ -78,7 +70,7 @@ class RelevanceAndIdempotencyTests(MercadoPagoWebhookTestCase):
 
 class PaymentConfirmationTests(MercadoPagoWebhookTestCase):
     @patch("apps.mercadopago.webhooks.client.get_payment")
-    def test_pagamento_aprovado_confirma_cobranca_e_avanca_projeto(self, mock_get_payment):
+    def test_pagamento_aprovado_confirma_cobranca_e_gera_comissao(self, mock_get_payment):
         mock_get_payment.return_value = self._pagamento_aprovado()
 
         resposta = self.client.post(_URL, self._payload(), format="json")
@@ -86,9 +78,6 @@ class PaymentConfirmationTests(MercadoPagoWebhookTestCase):
 
         self.cobranca.refresh_from_db()
         self.assertEqual(self.cobranca.status, ChargeStatus.PAID)
-
-        self.projeto.refresh_from_db()
-        self.assertEqual(self.projeto.status, ProjectStatus.INITIAL_PAYMENT_CONFIRMED)
 
         pagamento = Payment.objects.get(external_id="mp-payment-1")
         self.assertEqual(pagamento.amount, Decimal("3000.00"))

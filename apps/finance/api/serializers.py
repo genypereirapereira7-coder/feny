@@ -1,10 +1,8 @@
 from rest_framework import serializers
 
-from apps.core.choices import PaymentMethod
 from apps.finance import services
 from apps.finance.models import (
     Charge,
-    ChargeType,
     Commission,
     Expense,
     Payment,
@@ -12,7 +10,6 @@ from apps.finance.models import (
     RecurringSubscription,
     Revenue,
 )
-from apps.projects.models import Project
 
 
 class ChargeSerializer(serializers.ModelSerializer):
@@ -22,7 +19,7 @@ class ChargeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Charge
         fields = (
-            "id", "project", "customer", "charge_type", "percentage", "amount", "due_date",
+            "id", "customer", "charge_type", "percentage", "amount", "due_date",
             "status", "payment_method", "external_provider", "external_id", "payment_link",
             "pix_copy_paste", "paid_at", "receipt_url", "reminders", "created_at", "updated_at",
         )
@@ -45,24 +42,6 @@ class ChargeSerializer(serializers.ModelSerializer):
         pedido = self.context.get("request")
         caminho = f"/comprovante/{pagamento.receipt_token}/"
         return pedido.build_absolute_uri(caminho) if pedido else caminho
-
-
-class ChargeCreateSerializer(serializers.Serializer):
-    """Entrada de `create-initial`/`create-final` — não é a cobrança em si
-    (essa é sempre calculada pelo service, nunca informada pelo cliente da
-    API); só o projeto e, opcionalmente, o vencimento/forma de pagamento."""
-
-    project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all())
-    due_date = serializers.DateField(required=False)
-    payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)
-
-
-class SendProjectChargeSerializer(serializers.Serializer):
-    """Entrada do botão "enviar cobrança do sinal/saldo" da tela do projeto —
-    o valor é sempre calculado pelo service, então só vai o projeto e o tipo."""
-
-    project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all())
-    charge_type = serializers.ChoiceField(choices=[ChargeType.INITIAL, ChargeType.FINAL])
 
 
 class ConfirmPaymentSerializer(serializers.Serializer):
@@ -111,7 +90,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     class Meta:
         model = RecurringSubscription
         fields = (
-            "id", "customer", "project", "service_description", "recurrence_type", "amount", "frequency",
+            "id", "customer", "service_description", "recurrence_type", "amount", "frequency",
             "start_date", "next_billing_date", "status", "external_id", "created_at", "updated_at",
         )
         read_only_fields = (
@@ -131,7 +110,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         mudarem no meio de uma assinatura ativa não é uma edição de campo,
         seria uma decisão de negócio (reajuste) que esta fase não define —
         cancelar e criar de novo é o caminho por enquanto."""
-        campos_nao_editaveis = set(validated_data) - {"service_description", "project", "recurrence_type"}
+        campos_nao_editaveis = set(validated_data) - {"service_description", "recurrence_type"}
         if campos_nao_editaveis:
             raise serializers.ValidationError(
                 {campo: "Não é possível editar este campo de uma assinatura existente." for campo in campos_nao_editaveis}
@@ -150,7 +129,7 @@ class CommissionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Commission
         fields = (
-            "id", "sales_rep", "project", "payment", "percentage", "amount", "status",
+            "id", "sales_rep", "payment", "percentage", "amount", "status",
             "created_at", "paid_at",
         )
         read_only_fields = fields

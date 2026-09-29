@@ -10,7 +10,6 @@ class DocumentCategory(models.TextChoices):
     CONTRACT = "CONTRACT", "Contrato"
     INVOICE = "INVOICE", "Nota fiscal"
     RECEIPT = "RECEIPT", "Comprovante"
-    PROJECT_FILE = "PROJECT_FILE", "Arquivo de projeto"
     OTHER = "OTHER", "Outro"
 
 
@@ -36,13 +35,6 @@ class Document(BaseModel):
 
     customer = models.ForeignKey(
         "customers.Customer", null=True, blank=True, related_name="documents",
-        on_delete=models.SET_NULL,
-    )
-    # Ficou de fora até aqui — só fazia sentido quando a tela de projeto
-    # (frontend §26) precisou de verdade de "documentos deste projeto"
-    # (ARCHITECTURE.md §6.6 já previa os dois relacionamentos).
-    project = models.ForeignKey(
-        "projects.Project", null=True, blank=True, related_name="documents",
         on_delete=models.SET_NULL,
     )
     category = models.CharField(max_length=20, choices=DocumentCategory.choices)

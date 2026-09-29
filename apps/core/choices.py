@@ -13,9 +13,9 @@ class PaymentMethod(models.TextChoices):
 
 
 class ProjectType(models.TextChoices):
-    """Vive aqui e não em `apps.projects` (que só nasce na Fase 4) porque
-    `quotations.service_type` já precisa dela na Fase 3 — ARCHITECTURE.md §6.3
-    referencia os mesmos tipos definidos em §6.4."""
+    """Tipo de serviço (site, sistema, automação...) — compartilhado por
+    `customers`, `quotations` e `leads`. Vive aqui, numa fonte só, pra nenhum
+    app redefinir a mesma lista (ARCHITECTURE.md §21)."""
 
     SYSTEM = "SYSTEM", "Sistema"
     AUTOMATION = "AUTOMATION", "Automação"

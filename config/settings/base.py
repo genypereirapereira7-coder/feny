@@ -83,7 +83,6 @@ INSTALLED_APPS = [
     "apps.leads",
     "apps.documents",
     "apps.quotations",
-    "apps.projects",
     "apps.finance",
     "apps.contracts",
     "apps.support",

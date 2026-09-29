@@ -28,8 +28,6 @@ export interface TwoFactorSetupResponse {
 // Cada seção só existe na resposta se o papel do usuário tiver acesso a ela
 // (apps/dashboard/services.py::build_summary decide isso no backend).
 export interface DashboardSummary {
-  projects?: Record<string, number>
-  projects_by_status?: Record<string, number>
   finance?: {
     receivable_pending: string
     overdue_total: string
@@ -112,39 +110,6 @@ export interface Quotation {
   updated_at: string
 }
 
-// --- projects (apps/projects) ---
-
-export type ProjectStatus =
-  | "APPROVED"
-  | "AWAITING_INITIAL_PAYMENT"
-  | "INITIAL_PAYMENT_CONFIRMED"
-  | "IN_DEVELOPMENT"
-  | "DEVELOPMENT_COMPLETED"
-  | "AWAITING_CLIENT_ACCEPTANCE"
-  | "ACCEPTED"
-  | "AWAITING_FINAL_PAYMENT"
-  | "FINAL_PAYMENT_CONFIRMED"
-  | "DELIVERED"
-  | "MAINTENANCE"
-
-export interface Project {
-  id: string
-  customer: string
-  quotation: string
-  name: string
-  project_type: ProjectType
-  description: string
-  responsible: string
-  amount: string
-  status: ProjectStatus
-  billing_type: BillingType
-  approval_url: string
-  expected_delivery_at: string | null
-  delivered_at: string | null
-  created_at: string
-  updated_at: string
-}
-
 // --- railway (apps/railway) — listagem de hospedagem ---
 
 export interface RailwayService {
@@ -166,7 +131,6 @@ export type ChargeStatus = "PENDING" | "PROCESSING" | "PAID" | "OVERDUE" | "CANC
 
 export interface Charge {
   id: string
-  project: string | null
   customer: string
   charge_type: ChargeType
   percentage: string | null
@@ -228,7 +192,6 @@ export type CommissionStatus = "PENDING" | "PAID"
 export interface Commission {
   id: string
   sales_rep: string
-  project: string
   payment: string
   percentage: string
   amount: string
@@ -242,7 +205,6 @@ export type SubscriptionStatus = "ACTIVE" | "PAUSED" | "CANCELLED"
 export interface Subscription {
   id: string
   customer: string
-  project: string | null
   service_description: string
   recurrence_type: RecurrenceType
   amount: string
@@ -345,7 +307,6 @@ export interface Contract {
   customer: string
   customer_name: string
   customer_document: string
-  project: string | null
   objeto: string
   total_amount: string | null
   condicoes_pagamento: string

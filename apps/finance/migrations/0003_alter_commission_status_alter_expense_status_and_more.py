@@ -8,7 +8,6 @@ class Migration(migrations.Migration):
     dependencies = [
         ('customers', '0001_initial'),
         ('finance', '0002_recurringsubscription_charge_recurring_subscription'),
-        ('projects', '0002_alter_project_status'),
     ]
 
     operations = [

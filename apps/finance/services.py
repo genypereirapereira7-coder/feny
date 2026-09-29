@@ -48,8 +48,6 @@ from apps.mercadopago import adapter as mercadopago_adapter
 from apps.mercadopago.exceptions import MercadoPagoError
 from apps.notifications import services as notifications_services
 from apps.notifications.models import NotificationChannel
-from apps.projects import services as project_services
-from apps.projects.models import Project
 from apps.whatsapp import service as whatsapp_service
 
 _DUAS_CASAS = Decimal("0.01")
@@ -240,101 +238,6 @@ def montar_mensagem_da_cobranca(charge) -> str:
     )
 
 
-def create_initial_charge(project: Project, actor, *, due_date=None, payment_method=None) -> Charge:
-    """Cria a cobrança do sinal (30%) e avança o projeto pra
-    `AWAITING_INITIAL_PAYMENT` (ARCHITECTURE.md §8.1). A própria transição de
-    projeto (`request_initial_payment`) já recusa se o projeto não estiver em
-    `APPROVED` — inclusive numa segunda tentativa, o que evita gerar duas
-    cobranças iniciais para o mesmo projeto sem precisar de outra checagem."""
-    with transaction.atomic():
-        project_services.request_initial_payment(project, actor)
-
-        valor = _arredondar(project.amount * Decimal("0.30"))
-        charge = Charge.objects.create(
-            project=project,
-            customer=project.customer,
-            charge_type=ChargeType.INITIAL,
-            percentage=Decimal("30.00"),
-            amount=valor,
-            due_date=due_date or timezone.now().date(),
-            payment_method=payment_method or project.customer.preferred_payment_method,
-        )
-
-        record(
-            user=actor, action="charge.created", entity=charge,
-            before=None, after={"charge_type": charge.charge_type, "amount": str(charge.amount)},
-            metadata={"project_id": str(project.id)},
-        )
-        return charge
-
-
-def create_final_charge(project: Project, actor, *, due_date=None, payment_method=None) -> Charge:
-    """Cria a cobrança do saldo (70%) e avança o projeto pra
-    `AWAITING_FINAL_PAYMENT`. O valor é `amount - já cobrado`, não
-    `0.70 * amount` de novo — evita divergência de centavos por
-    arredondamento se algum `SCOPE_CHANGE` tiver mexido no total (§8.1)."""
-    with transaction.atomic():
-        project_services.request_final_payment(project, actor)
-
-        ja_cobrado = sum(
-            (c.amount for c in project.charges.exclude(status=ChargeStatus.CANCELLED)),
-            Decimal("0.00"),
-        )
-        valor = _arredondar(project.amount - ja_cobrado)
-        if valor <= Decimal("0.00"):
-            raise DomainError("Não há saldo restante a cobrar neste projeto.")
-
-        charge = Charge.objects.create(
-            project=project,
-            customer=project.customer,
-            charge_type=ChargeType.FINAL,
-            percentage=Decimal("70.00"),
-            amount=valor,
-            due_date=due_date or timezone.now().date(),
-            payment_method=payment_method or project.customer.preferred_payment_method,
-        )
-
-        record(
-            user=actor, action="charge.created", entity=charge,
-            before=None, after={"charge_type": charge.charge_type, "amount": str(charge.amount)},
-            metadata={"project_id": str(project.id)},
-        )
-        return charge
-
-
-def send_project_charge(project: Project, actor, *, charge_type: str):
-    """Cria (se preciso) e envia no WhatsApp a cobrança do sinal ou do saldo.
-
-    O botão da tela do projeto precisa ser idempotente: reabrir a tela e clicar
-    de novo não pode gerar uma segunda cobrança do mesmo tipo. Então procura a
-    cobrança existente (ignorando cancelada) e só cria se não houver. Devolve
-    `(charge, erro_do_envio)` — se o WhatsApp falhar, a cobrança já existe e é
-    válida, e quem chamou precisa poder dizer isso em vez de parecer que nada
-    aconteceu.
-    """
-    from apps.whatsapp.exceptions import EvolutionApiError
-
-    if charge_type == ChargeType.INITIAL:
-        charge = project.charges.filter(charge_type=ChargeType.INITIAL).exclude(status=ChargeStatus.CANCELLED).first()
-        if charge is None:
-            charge = create_initial_charge(project, actor)
-    elif charge_type == ChargeType.FINAL:
-        charge = project.charges.filter(charge_type=ChargeType.FINAL).exclude(status=ChargeStatus.CANCELLED).first()
-        if charge is None:
-            charge = create_final_charge(project, actor)
-    else:
-        raise DomainError("Tipo de cobrança inválido pra este fluxo.")
-
-    if charge.status not in (ChargeStatus.PENDING, ChargeStatus.PROCESSING):
-        raise DomainError("Esta cobrança já foi paga ou cancelada — não há o que enviar.")
-
-    try:
-        send_charge_whatsapp(charge)
-    except (DomainError, EvolutionApiError) as exc:
-        return charge, str(exc)
-    return charge, None
-
-
 def cancel_charge(charge: Charge, actor) -> Charge:
     if charge.status != ChargeStatus.PENDING:
         raise DomainError("Só uma cobrança pendente pode ser cancelada.")
@@ -470,7 +373,7 @@ def confirm_payment(
         charge.save(update_fields=["status", "paid_at", "updated_at"])
 
         Revenue.objects.create(
-            source=RevenueSource.PROJECT if charge.project_id else RevenueSource.OTHER,
+            source=RevenueSource.RECURRING if charge.charge_type == ChargeType.RECURRING else RevenueSource.OTHER,
             payment=payment, amount=payment.amount, received_at=momento_pagamento,
         )
 
@@ -497,16 +400,7 @@ def confirm_payment(
             # e o `dispatch_notifications` reprocessa depois.
             transaction.on_commit(lambda: notifications_services.dispatch_now(aviso))
 
-        if charge.project_id:
-            if charge.charge_type == ChargeType.INITIAL:
-                project_services.confirm_initial_payment(charge.project, actor)
-            elif charge.charge_type == ChargeType.FINAL:
-                project_services.confirm_final_payment(charge.project, actor)
-                # Saldo (70%) pago: o projeto já vai direto pra "Entregue" — não
-                # fica parado em "pagamento final confirmado" esperando alguém
-                # marcar a entrega na mão. O `delivered_at` é gravado aqui mesmo.
-                project_services.mark_delivered(charge.project, actor)
-
+        if charge.charge_type in (ChargeType.INITIAL, ChargeType.FINAL):
             _generate_commission(payment, actor)
 
     return charge
@@ -514,12 +408,14 @@ def confirm_payment(
 
 def _generate_commission(payment: Payment, actor) -> Commission:
     """§8.2: 10% sobre o que foi **recebido**, gerada só depois do `Payment`
-    existir — nunca antes, nunca sobre valor contratado."""
-    project = payment.charge.project
-    sales_rep = project.quotation.sales_rep
+    existir — nunca antes, nunca sobre valor contratado.
+
+    Com o módulo de projetos removido, o vendedor comissionado é quem cadastrou
+    o cliente (`Customer.created_by`)."""
+    sales_rep = payment.charge.customer.created_by
 
     commission = Commission.objects.create(
-        sales_rep=sales_rep, project=project, payment=payment,
+        sales_rep=sales_rep, payment=payment,
         percentage=Decimal("10.00"), amount=_arredondar(payment.amount * Decimal("0.10")),
     )
 
@@ -584,7 +480,7 @@ def _somar_um_mes(data: date) -> date:
 
 
 def create_subscription(
-    customer, actor, *, service_description: str, amount: Decimal, start_date: date, project=None,
+    customer, actor, *, service_description: str, amount: Decimal, start_date: date,
     recurrence_type=None,
 ) -> RecurringSubscription:
     """Só registra o contrato (ARCHITECTURE.md §6.5) — não gera nenhuma
@@ -592,7 +488,7 @@ def create_subscription(
     ter duas rotas que criam `Charge RECURRING` de jeitos diferentes."""
     extras = {"recurrence_type": recurrence_type} if recurrence_type else {}
     subscription = RecurringSubscription.objects.create(
-        customer=customer, project=project, service_description=service_description,
+        customer=customer, service_description=service_description,
         amount=amount, start_date=start_date, next_billing_date=start_date, **extras,
     )
     record(
@@ -637,7 +533,6 @@ def _cobranca_da_assinatura(subscription, actor=None) -> Charge:
     agora" — uma rota só criando cobrança recorrente, nunca duas."""
     with transaction.atomic():
         charge = Charge.objects.create(
-            project=subscription.project,
             recurring_subscription=subscription,
             customer=subscription.customer,
             charge_type=ChargeType.RECURRING,

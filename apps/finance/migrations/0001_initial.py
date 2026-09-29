@@ -15,7 +15,6 @@ class Migration(migrations.Migration):
     dependencies = [
         ('customers', '0001_initial'),
         ('documents', '0001_initial'),
-        ('projects', '0001_initial'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -37,7 +36,6 @@ class Migration(migrations.Migration):
                 ('payment_link', models.URLField(blank=True)),
                 ('paid_at', models.DateTimeField(blank=True, null=True)),
                 ('customer', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='charges', to='customers.customer')),
-                ('project', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='charges', to='projects.project')),
             ],
             options={
                 'db_table': 'finance_charge',
@@ -92,7 +90,6 @@ class Migration(migrations.Migration):
                 ('amount', models.DecimalField(decimal_places=2, max_digits=12, validators=[django.core.validators.MinValueValidator(Decimal('0.01'))])),
                 ('status', models.CharField(choices=[('PENDING', 'Pendente'), ('PAID', 'Paga')], default='PENDING', max_length=20)),
                 ('paid_at', models.DateTimeField(blank=True, null=True)),
-                ('project', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='commissions', to='projects.project')),
                 ('sales_rep', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='commissions', to=settings.AUTH_USER_MODEL)),
                 ('payment', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, related_name='commission', to='finance.payment')),
             ],

@@ -1,10 +1,10 @@
 """Permissões de `users` (ARCHITECTURE.md §9).
 
 `Settings` no §9 é `ADMIN`-only, mas "ver a lista de usuários" não é a mesma
-coisa que administrar conta — `MANAGER` já pode gerar projeto e escolher o
-responsável (`apps.projects`), e pra isso precisa enxergar quem existe.
-`list`/`retrieve` abrem pra `MANAGER` por esse motivo concreto; criar,
-editar, desativar conta e resetar 2FA continuam só `ADMIN`.
+coisa que administrar conta — `MANAGER` precisa enxergar quem existe pra
+distribuir o trabalho entre a equipe. `list`/`retrieve` abrem pra `MANAGER`
+por esse motivo concreto; criar, editar, desativar conta e resetar 2FA
+continuam só `ADMIN`.
 """
 
 from rest_framework.permissions import BasePermission

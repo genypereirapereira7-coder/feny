@@ -20,7 +20,6 @@ class Commission(BaseModel):
         PAID = "PAID", "Paga"
 
     sales_rep = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="commissions", on_delete=models.PROTECT)
-    project = models.ForeignKey("projects.Project", related_name="commissions", on_delete=models.PROTECT)
     payment = models.OneToOneField("finance.Payment", related_name="commission", on_delete=models.PROTECT)
     percentage = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("10.00"))
     amount = models.DecimalField(

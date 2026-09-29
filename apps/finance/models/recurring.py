@@ -38,9 +38,6 @@ class RecurringSubscription(BaseModel):
     """
 
     customer = models.ForeignKey("customers.Customer", related_name="subscriptions", on_delete=models.PROTECT)
-    project = models.ForeignKey(
-        "projects.Project", null=True, blank=True, related_name="subscriptions", on_delete=models.PROTECT
-    )
     service_description = models.CharField(max_length=200, blank=True)
     recurrence_type = models.CharField(
         max_length=20, choices=RecurrenceType.choices, default=RecurrenceType.SITE_SYSTEM

@@ -12,7 +12,6 @@ class Migration(migrations.Migration):
     dependencies = [
         ('customers', '0001_initial'),
         ('finance', '0001_initial'),
-        ('projects', '0001_initial'),
     ]
 
     operations = [
@@ -30,7 +29,6 @@ class Migration(migrations.Migration):
                 ('status', models.CharField(choices=[('ACTIVE', 'Ativa'), ('PAUSED', 'Pausada'), ('CANCELLED', 'Cancelada')], default='ACTIVE', max_length=20)),
                 ('external_id', models.CharField(blank=True, max_length=100, null=True)),
                 ('customer', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='subscriptions', to='customers.customer')),
-                ('project', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='subscriptions', to='projects.project')),
             ],
             options={
                 'db_table': 'finance_recurringsubscription',

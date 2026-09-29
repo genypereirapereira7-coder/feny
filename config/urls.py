@@ -15,7 +15,6 @@ urlpatterns = [
     path("api/v1/", include("apps.leads.api.urls")),
     path("api/v1/", include("apps.documents.api.urls")),
     path("api/v1/", include("apps.quotations.api.urls")),
-    path("api/v1/", include("apps.projects.api.urls")),
     path("api/v1/finance/", include("apps.finance.api.urls")),
     path("api/v1/", include("apps.contracts.api.urls")),
     path("api/v1/support/", include("apps.support.api.urls")),
@@ -34,9 +33,6 @@ urlpatterns = [
     # o que o cliente lê tem que vir do servidor, exatamente como está
     # guardado, sem depender de JavaScript. Precisa vir antes do catch-all.
     path("", include("apps.contracts.urls")),
-    # Página pública de aprovação do projeto — o cliente abre o link e aprova.
-    # Mesma ideia do contrato: link sem senha, renderizado no servidor.
-    path("", include("apps.projects.urls")),
     # Comprovante público — mesma ideia do contrato: link sem senha, que o
     # cliente abre no celular e imprime. Antes do catch-all do SPA.
     path("", include("apps.finance.urls")),

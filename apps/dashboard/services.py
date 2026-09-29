@@ -21,7 +21,6 @@ from apps.finance.models import (
     Revenue,
     SubscriptionStatus,
 )
-from apps.projects.models import Project, ProjectStatus
 from apps.users.models import Role
 
 _ZERO = Decimal("0.00")
@@ -29,16 +28,6 @@ _ZERO = Decimal("0.00")
 
 def _inicio_do_mes():
     return timezone.now().date().replace(day=1)
-
-
-def _contagem_por_status(queryset, todos_os_status) -> dict:
-    contagens = dict(queryset.values_list("status").annotate(total=Count("id")))
-    return {status: contagens.get(status, 0) for status in todos_os_status}
-
-
-def projects_summary(queryset=None) -> dict:
-    qs = queryset if queryset is not None else Project.objects.all()
-    return _contagem_por_status(qs, ProjectStatus.values)
 
 
 def customers_summary() -> dict:
@@ -102,23 +91,12 @@ def finance_summary() -> dict:
     }
 
 
-def developer_summary(user) -> dict:
-    return {"projects_by_status": projects_summary(Project.objects.filter(responsible=user))}
-
-
 def build_summary(user) -> dict:
-    if user.role in (Role.ADMIN, Role.MANAGER):
+    if user.role in (Role.ADMIN, Role.MANAGER, Role.FINANCE):
         return {
-            "projects": projects_summary(),
             "finance": finance_summary(),
             "customers": customers_summary(),
         }
-    if user.role == Role.FINANCE:
-        return {"finance": finance_summary(), "customers": customers_summary()}
     if user.role == Role.SALES:
-        return {"projects": projects_summary(), "customers": customers_summary()}
-    if user.role == Role.DEVELOPER:
-        return developer_summary(user)
-    if user.role == Role.SUPPORT:
-        return {"projects": projects_summary()}
+        return {"customers": customers_summary()}
     return {}

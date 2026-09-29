@@ -26,10 +26,10 @@ import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, Project, ProjectType, RecurrenceType } from "../../lib/types"
+import type { BillingType, Charge, Customer, CustomerContact, PaginatedResponse, ProjectType, RecurrenceType } from "../../lib/types"
 
 const RAZAO_KIND: Record<string, string> = { INDIVIDUAL: "Pessoa física", COMPANY: "Pessoa jurídica" }
-type Aba = "resumo" | "projetos" | "financeiro" | "contrato"
+type Aba = "resumo" | "financeiro" | "contrato"
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -41,7 +41,7 @@ export function CustomerDetailPage() {
   const toast = useToast()
 
   // Apagar é definitivo: só sai daqui com confirmação, e o backend ainda
-  // recusa se houver cobrança/projeto ligado (aí a saída é desativar).
+  // recusa se houver cobrança ligada (aí a saída é desativar).
   const apagar = useMutation({
     mutationFn: async () => {
       try {
@@ -81,7 +81,6 @@ export function CustomerDetailPage() {
 
   const abas: { id: Aba; label: string }[] = [
     { id: "resumo", label: "Resumo" },
-    { id: "projetos", label: "Projetos" },
     ...(vePainelFinanceiro ? ([{ id: "financeiro", label: "Financeiro" }] as const) : []),
     { id: "contrato", label: "Contrato" },
   ]
@@ -138,7 +137,6 @@ export function CustomerDetailPage() {
       </div>
 
       {aba === "resumo" && <AbaResumo cliente={cliente} />}
-      {aba === "projetos" && <AbaProjetos customerId={cliente.id} />}
       {aba === "financeiro" && vePainelFinanceiro && <AbaFinanceiro cliente={cliente} />}
       {aba === "contrato" && <PainelContrato customerId={cliente.id} />}
 
@@ -187,9 +185,6 @@ function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: 
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer", cliente.id] })
       queryClient.invalidateQueries({ queryKey: ["customers"] })
-      // Editar pode definir o tipo do projeto e criar o Projeto na hora —
-      // derruba o cache da lista pra ele aparecer na aba Projetos.
-      queryClient.invalidateQueries({ queryKey: ["projects"] })
       toast.success("Cliente atualizado.")
       onClose()
     },
@@ -422,47 +417,6 @@ function NovoContatoModal({ customerId, onClose }: { customerId: string; onClose
         </div>
       </form>
     </Modal>
-  )
-}
-
-function AbaProjetos({ customerId }: { customerId: string }) {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["projects"],
-    queryFn: async () => (await api.get<PaginatedResponse<Project>>("/projects/")).data,
-  })
-
-  if (isLoading) return <Spinner />
-  if (isError) return <ErrorState />
-
-  const projetos = data?.results.filter((p) => p.customer === customerId) ?? []
-
-  return (
-    <Card>
-      {projetos.length === 0 ? (
-        <EmptyState message="Nenhum projeto relacionado a este cliente." />
-      ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Projeto</Th>
-              <Th>Valor</Th>
-              <Th>Status</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {projetos.map((projeto) => (
-              <Tr key={projeto.id}>
-                <Td className="font-medium text-slate-100">{projeto.name}</Td>
-                <Td>{formatBRL(projeto.amount)}</Td>
-                <Td>
-                  <StatusBadge status={projeto.status} />
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      )}
-    </Card>
   )
 }
 

@@ -1,13 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { ArrowDownRight, ArrowUpRight } from "lucide-react"
 import { useState } from "react"
-import { useNavigate } from "react-router-dom"
 
 import { GraficoArea, type PontoSerie } from "../components/GraficoArea"
 import { Card, EmptyState, Spinner } from "../components/ui"
 import { api } from "../lib/api"
 import { formatBRL } from "../lib/format"
-import { PAINEL } from "../lib/rotas"
 import type { DashboardSummary } from "../lib/types"
 
 interface MesDeReceita {
@@ -34,17 +32,6 @@ function nomearMes(chave: string, longo = false): string {
   const nome = (longo ? MESES_LONGOS : MESES_CURTOS)[mes - 1] ?? chave
   return longo ? `${nome} de ${ano}` : `${nome}/${String(ano).slice(2)}`
 }
-
-/** As 6 etapas do fluxo, na ordem — as mesmas do FluxoProjeto. Cada uma
- *  reúne os status que representam o mesmo momento pra quem olha de fora. */
-const ETAPAS_DO_FUNIL: { rotulo: string; status: string[] }[] = [
-  { rotulo: "Orçamento aprovado", status: ["APPROVED"] },
-  { rotulo: "Sinal de 30%", status: ["AWAITING_INITIAL_PAYMENT", "INITIAL_PAYMENT_CONFIRMED"] },
-  { rotulo: "Desenvolvimento", status: ["IN_DEVELOPMENT", "DEVELOPMENT_COMPLETED"] },
-  { rotulo: "Aceito pelo cliente", status: ["AWAITING_CLIENT_ACCEPTANCE", "ACCEPTED"] },
-  { rotulo: "Saldo de 70%", status: ["AWAITING_FINAL_PAYMENT", "FINAL_PAYMENT_CONFIRMED"] },
-  { rotulo: "Entregue", status: ["DELIVERED", "MAINTENANCE"] },
-]
 
 export function DashboardPage() {
   const [meses, setMeses] = useState(12)
@@ -231,10 +218,6 @@ export function DashboardPage() {
         </div>
       )}
 
-      {dados?.projects && <FunilDeProjetos contagens={dados.projects} />}
-      {dados?.projects_by_status && !dados.projects && (
-        <FunilDeProjetos contagens={dados.projects_by_status} titulo="Meus projetos" />
-      )}
     </div>
   )
 }
@@ -255,65 +238,6 @@ function Tile({
       <p className="text-xs font-medium text-slate-400">{label}</p>
       <p className={`mt-1 text-xl font-semibold ${alerta ? "text-red-400" : "text-slate-100"}`}>{valor}</p>
       {detalhe && <p className="mt-0.5 text-[11px] text-slate-500">{detalhe}</p>}
-    </Card>
-  )
-}
-
-/**
- * Quantos projetos há em cada etapa do fluxo.
- *
- * Barras numa cor só: a ordem das etapas já vem da posição na lista, então
- * pintar cada uma de um tom diferente gastaria o canal de cor repetindo o
- * que o comprimento da barra e a ordem da lista já dizem.
- */
-function FunilDeProjetos({
-  contagens,
-  titulo = "Projetos por etapa",
-}: {
-  contagens: Record<string, number>
-  titulo?: string
-}) {
-  const navigate = useNavigate()
-  const etapas = ETAPAS_DO_FUNIL.map((etapa) => ({
-    rotulo: etapa.rotulo,
-    quantidade: etapa.status.reduce((soma, s) => soma + (contagens[s] ?? 0), 0),
-  }))
-  const maior = Math.max(...etapas.map((e) => e.quantidade), 1)
-  const total = etapas.reduce((soma, e) => soma + e.quantidade, 0)
-
-  return (
-    <Card className="p-5">
-      <div className="mb-4 flex items-center justify-between">
-        <p className="text-sm font-medium text-slate-300">{titulo}</p>
-        <button
-          type="button"
-          onClick={() => navigate(`${PAINEL}/projetos`)}
-          className="text-xs text-indigo-400 hover:underline"
-        >
-          Ver todos →
-        </button>
-      </div>
-
-      {total === 0 ? (
-        <EmptyState message="Nenhum projeto ainda." />
-      ) : (
-        <ul className="space-y-2.5">
-          {etapas.map((etapa) => (
-            <li key={etapa.rotulo} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 text-xs text-slate-400 sm:w-40">{etapa.rotulo}</span>
-              <div className="flex h-5 flex-1 items-center">
-                <div
-                  className="h-5 rounded-r-[4px] bg-[#3987e5] transition-[width] duration-300"
-                  style={{ width: `${Math.max((etapa.quantidade / maior) * 100, etapa.quantidade > 0 ? 3 : 0)}%` }}
-                  title={`${etapa.quantidade} projeto(s) em ${etapa.rotulo.toLowerCase()}`}
-                />
-                {/* Valor na ponta da barra: rótulo direto, sem precisar de eixo. */}
-                <span className="ml-2 text-xs font-medium tabular-nums text-slate-300">{etapa.quantidade}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
     </Card>
   )
 }

@@ -35,10 +35,6 @@ const CustomerDetailPage = lazy(() =>
   import("./routes/customers/CustomerDetailPage").then((m) => ({ default: m.CustomerDetailPage })),
 )
 const LeadsPage = lazy(() => import("./routes/leads/LeadsPage").then((m) => ({ default: m.LeadsPage })))
-const ProjectsPage = lazy(() => import("./routes/projects/ProjectsPage").then((m) => ({ default: m.ProjectsPage })))
-const ProjectDetailPage = lazy(() =>
-  import("./routes/projects/ProjectDetailPage").then((m) => ({ default: m.ProjectDetailPage })),
-)
 const ChargesPage = lazy(() => import("./routes/finance/ChargesPage").then((m) => ({ default: m.ChargesPage })))
 const ChargeDetailPage = lazy(() =>
   import("./routes/finance/ChargeDetailPage").then((m) => ({ default: m.ChargeDetailPage })),
@@ -55,7 +51,6 @@ const SettingsPage = lazy(() => import("./routes/SettingsPage").then((m) => ({ d
 // redirecionamento pra não quebrar bookmark nem link colado em conversa.
 const ROTAS_ANTIGAS = [
   "clientes",
-  "projetos",
   "financeiro",
   "documentos",
   "contratos",
@@ -81,8 +76,6 @@ export default function App() {
                     <Route path="clientes" element={<CustomersPage />} />
                     <Route path="clientes/:id" element={<CustomerDetailPage />} />
                     <Route path="leads" element={<LeadsPage />} />
-                    <Route path="projetos" element={<ProjectsPage />} />
-                    <Route path="projetos/:id" element={<ProjectDetailPage />} />
                     <Route path="financeiro/cobrancas" element={<ChargesPage />} />
                     <Route path="financeiro/cobrancas/:id" element={<ChargeDetailPage />} />
                     <Route path="financeiro/assinaturas" element={<SubscriptionsPage />} />

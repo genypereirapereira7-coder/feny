@@ -34,9 +34,6 @@ class Charge(BaseModel):
     nenhum, então a imutabilidade já vale por outro motivo (ver `api/views.py`).
     """
 
-    project = models.ForeignKey(
-        "projects.Project", null=True, blank=True, related_name="charges", on_delete=models.PROTECT
-    )
     recurring_subscription = models.ForeignKey(
         "finance.RecurringSubscription", null=True, blank=True, related_name="charges", on_delete=models.PROTECT
     )

@@ -17,10 +17,10 @@ class DashboardSummaryApiTests(APITestCase):
         self.client.force_authenticate(self.gerente)
         resposta = self.client.get("/api/v1/dashboard/summary/")
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
-        self.assertEqual(set(resposta.data), {"projects", "finance", "customers"})
+        self.assertEqual(set(resposta.data), {"finance", "customers"})
 
-    def test_vendedor_ve_projetos_e_clientes(self):
+    def test_vendedor_ve_so_clientes(self):
         self.client.force_authenticate(self.vendedor)
         resposta = self.client.get("/api/v1/dashboard/summary/")
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
-        self.assertEqual(set(resposta.data), {"projects", "customers"})
+        self.assertEqual(set(resposta.data), {"customers"})

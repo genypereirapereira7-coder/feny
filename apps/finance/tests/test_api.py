@@ -4,11 +4,9 @@ from unittest.mock import patch
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from apps.core.choices import PaymentMethod, ProjectType
+from apps.core.choices import PaymentMethod
 from apps.customers.models import Customer, CustomerKind
 from apps.finance.models import Charge, ChargeStatus, ChargeType, Commission, Expense
-from apps.projects.models import Project, ProjectStatus
-from apps.quotations.models import Quotation, QuotationStatus
 from apps.users.models import Role, User
 
 
@@ -23,24 +21,23 @@ class FinanceApiTestCase(APITestCase):
             kind=CustomerKind.INDIVIDUAL, legal_name="Fulano", document="11144477735",
             preferred_payment_method=PaymentMethod.BOLETO, created_by=self.vendedor,
         )
-        self.orcamento = Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="Site institucional", amount="10000.00",
-            status=QuotationStatus.APPROVED, decided_by=self.gerente,
-        )
-        self.projeto = Project.objects.create(
-            customer=self.cliente, quotation=self.orcamento, name="Site institucional",
-            project_type=ProjectType.WEBSITE, responsible=self.dev, amount="10000.00",
-            status=ProjectStatus.APPROVED,
+
+    def _cobranca_inicial(self) -> Charge:
+        """Cobra o sinal (30%) do cliente FIXO, direto no cadastro."""
+        return Charge.objects.create(
+            customer=self.cliente, charge_type=ChargeType.INITIAL, percentage=Decimal("30.00"),
+            amount=Decimal("3000.00"), due_date="2026-09-10", payment_method=PaymentMethod.BOLETO,
+            status=ChargeStatus.PENDING,
         )
 
 
 class ChargePermissionTests(FinanceApiTestCase):
-    def test_financeiro_cria_cobranca_inicial(self):
+    def test_financeiro_lista_cobrancas(self):
         self.client.force_authenticate(self.financeiro)
-        resposta = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)})
-        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(resposta.data["amount"], "3000.00")
+        self._cobranca_inicial()
+        resposta = self.client.get("/api/v1/finance/charges/")
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resposta.data["results"]), 1)
 
     def test_vendedor_nao_acessa_finance(self):
         self.client.force_authenticate(self.vendedor)
@@ -49,18 +46,17 @@ class ChargePermissionTests(FinanceApiTestCase):
 
     def test_dev_nao_acessa_finance(self):
         self.client.force_authenticate(self.dev)
-        resposta = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)})
+        resposta = self.client.get("/api/v1/finance/charges/")
         self.assertEqual(resposta.status_code, status.HTTP_403_FORBIDDEN)
 
-    def test_filtra_por_projeto(self):
-        """Frontend §26 — aba Financeiro da tela de projeto."""
+    def test_filtra_por_cliente(self):
         self.client.force_authenticate(self.financeiro)
-        self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)})
+        self._cobranca_inicial()
 
-        resposta = self.client.get(f"/api/v1/finance/charges/?project={self.projeto.id}")
+        resposta = self.client.get(f"/api/v1/finance/charges/?customer={self.cliente.id}")
         self.assertEqual(len(resposta.data["results"]), 1)
 
-        resposta_vazia = self.client.get("/api/v1/finance/charges/?project=00000000-0000-0000-0000-000000000000")
+        resposta_vazia = self.client.get("/api/v1/finance/charges/?customer=00000000-0000-0000-0000-000000000000")
         self.assertEqual(len(resposta_vazia.data["results"]), 0)
 
     def test_gerente_so_ve_nao_cria(self):
@@ -68,22 +64,26 @@ class ChargePermissionTests(FinanceApiTestCase):
         resposta_leitura = self.client.get("/api/v1/finance/charges/")
         self.assertEqual(resposta_leitura.status_code, status.HTTP_200_OK)
 
-        resposta_escrita = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)})
+        cobranca = self._cobranca_inicial()
+        resposta_escrita = self.client.post(
+            f"/api/v1/finance/charges/{cobranca.id}/confirm-payment/",
+            {"external_id": "mp-abc", "amount": "3000.00", "method": "PIX"},
+        )
         self.assertEqual(resposta_escrita.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_confirma_pagamento_e_cancela_via_api(self):
         self.client.force_authenticate(self.financeiro)
-        cobranca = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}).data
+        cobranca = self._cobranca_inicial()
 
         resposta = self.client.post(
-            f"/api/v1/finance/charges/{cobranca['id']}/confirm-payment/",
+            f"/api/v1/finance/charges/{cobranca.id}/confirm-payment/",
             {"external_id": "mp-abc", "amount": "3000.00", "method": "PIX"},
         )
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
         self.assertEqual(resposta.data["status"], ChargeStatus.PAID)
 
         outra_cobranca_pendente = Charge.objects.create(
-            project=self.projeto, customer=self.cliente, charge_type=ChargeType.SCOPE_CHANGE,
+            customer=self.cliente, charge_type=ChargeType.SCOPE_CHANGE,
             amount=Decimal("500.00"), due_date="2026-10-01", payment_method=PaymentMethod.BOLETO,
         )
         resposta_cancela = self.client.post(f"/api/v1/finance/charges/{outra_cobranca_pendente.id}/cancel/")
@@ -96,13 +96,13 @@ class PaymentAndRevenueApiTests(FinanceApiTestCase):
 
     def test_filtra_pagamento_por_cobranca(self):
         self.client.force_authenticate(self.financeiro)
-        cobranca = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}).data
+        cobranca = self._cobranca_inicial()
         self.client.post(
-            f"/api/v1/finance/charges/{cobranca['id']}/confirm-payment/",
+            f"/api/v1/finance/charges/{cobranca.id}/confirm-payment/",
             {"external_id": "mp-abc", "amount": "3000.00", "method": "PIX"},
         )
 
-        resposta = self.client.get(f"/api/v1/finance/payments/?charge={cobranca['id']}")
+        resposta = self.client.get(f"/api/v1/finance/payments/?charge={cobranca.id}")
         self.assertEqual(len(resposta.data["results"]), 1)
 
         resposta_vazia = self.client.get("/api/v1/finance/payments/?charge=00000000-0000-0000-0000-000000000000")
@@ -110,9 +110,9 @@ class PaymentAndRevenueApiTests(FinanceApiTestCase):
 
     def test_pagamento_confirmado_gera_receita_visivel_na_api(self):
         self.client.force_authenticate(self.financeiro)
-        cobranca = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}).data
+        cobranca = self._cobranca_inicial()
         self.client.post(
-            f"/api/v1/finance/charges/{cobranca['id']}/confirm-payment/",
+            f"/api/v1/finance/charges/{cobranca.id}/confirm-payment/",
             {"external_id": "mp-abc", "amount": "3000.00", "method": "PIX"},
         )
 
@@ -120,7 +120,7 @@ class PaymentAndRevenueApiTests(FinanceApiTestCase):
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resposta.data["results"]), 1)
         self.assertEqual(resposta.data["results"][0]["amount"], "3000.00")
-        self.assertEqual(resposta.data["results"][0]["source"], "PROJECT")
+        self.assertEqual(resposta.data["results"][0]["source"], "OTHER")
 
     def test_vendedor_nao_ve_receitas(self):
         self.client.force_authenticate(self.vendedor)
@@ -138,9 +138,9 @@ class IssueChargeApiTests(FinanceApiTestCase):
     def test_financeiro_emite_cobranca_no_mercado_pago(self, mock_create_preference):
         mock_create_preference.return_value = {"external_id": "pref-1", "payment_link": "https://pay/1"}
         self.client.force_authenticate(self.financeiro)
-        cobranca = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}).data
+        cobranca = self._cobranca_inicial()
 
-        resposta = self.client.post(f"/api/v1/finance/charges/{cobranca['id']}/issue/")
+        resposta = self.client.post(f"/api/v1/finance/charges/{cobranca.id}/issue/")
 
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
         self.assertEqual(resposta.data["external_id"], "pref-1")
@@ -148,9 +148,9 @@ class IssueChargeApiTests(FinanceApiTestCase):
 
     def test_sem_mercado_pago_configurado_devolve_400_nao_500(self):
         self.client.force_authenticate(self.financeiro)
-        cobranca = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}).data
+        cobranca = self._cobranca_inicial()
 
-        resposta = self.client.post(f"/api/v1/finance/charges/{cobranca['id']}/issue/")
+        resposta = self.client.post(f"/api/v1/finance/charges/{cobranca.id}/issue/")
         self.assertEqual(resposta.status_code, status.HTTP_400_BAD_REQUEST)
 
 
@@ -179,12 +179,12 @@ class ExpenseApiTests(FinanceApiTestCase):
 class CommissionApiTests(FinanceApiTestCase):
     def _gerar_comissao(self) -> dict:
         self.client.force_authenticate(self.financeiro)
-        cobranca = self.client.post("/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}).data
+        cobranca = self._cobranca_inicial()
         self.client.post(
-            f"/api/v1/finance/charges/{cobranca['id']}/confirm-payment/",
+            f"/api/v1/finance/charges/{cobranca.id}/confirm-payment/",
             {"external_id": "mp-abc", "amount": "3000.00", "method": "PIX"},
         )
-        return Commission.objects.get(project=self.projeto)
+        return Commission.objects.get(payment__charge=cobranca)
 
     def test_vendedor_ve_so_a_propria_comissao(self):
         comissao = self._gerar_comissao()
@@ -211,61 +211,6 @@ class CommissionApiTests(FinanceApiTestCase):
         resposta = self.client.post(f"/api/v1/finance/commissions/{comissao.id}/pay/")
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
         self.assertEqual(resposta.data["status"], Commission.Status.PAID)
-
-
-class FullProjectLifecycleIntegrationTest(FinanceApiTestCase):
-    """ARCHITECTURE.md §16, prioridade 4: "Fluxo completo orçamento → projeto
-    → 30% → desenvolvimento → 70% → entregue" ponta a ponta, via API."""
-
-    def test_fluxo_completo(self):
-        self.client.force_authenticate(self.financeiro)
-        inicial = self.client.post(
-            "/api/v1/finance/charges/create-initial/", {"project": str(self.projeto.id)}
-        ).data
-        self.assertEqual(inicial["amount"], "3000.00")
-
-        self.client.post(
-            f"/api/v1/finance/charges/{inicial['id']}/confirm-payment/",
-            {"external_id": "mp-inicial", "amount": "3000.00", "method": "PIX"},
-        )
-        self.projeto.refresh_from_db()
-        self.assertEqual(self.projeto.status, ProjectStatus.INITIAL_PAYMENT_CONFIRMED)
-
-        self.client.force_authenticate(self.dev)
-        self.client.post(f"/api/v1/projects/{self.projeto.id}/start-development/")
-        self.client.post(f"/api/v1/projects/{self.projeto.id}/complete-development/")
-        self.projeto.refresh_from_db()
-        self.assertEqual(self.projeto.status, ProjectStatus.AWAITING_CLIENT_ACCEPTANCE)
-
-        self.client.force_authenticate(self.gerente)
-        self.client.post(f"/api/v1/projects/{self.projeto.id}/accept/")
-        self.projeto.refresh_from_db()
-        self.assertEqual(self.projeto.status, ProjectStatus.ACCEPTED)
-
-        self.client.force_authenticate(self.financeiro)
-        final = self.client.post(
-            "/api/v1/finance/charges/create-final/", {"project": str(self.projeto.id)}
-        ).data
-        self.assertEqual(final["amount"], "7000.00")
-
-        self.client.post(
-            f"/api/v1/finance/charges/{final['id']}/confirm-payment/",
-            {"external_id": "mp-final", "amount": "7000.00", "method": "PIX"},
-        )
-        self.projeto.refresh_from_db()
-        # Saldo (70%) pago: o projeto já vai direto pra "Entregue" (opção A),
-        # sem parar em "pagamento final confirmado" nem precisar do botão.
-        self.assertEqual(self.projeto.status, ProjectStatus.DELIVERED)
-        self.assertIsNotNone(self.projeto.delivered_at)
-
-        self.client.force_authenticate(self.gerente)
-        self.client.post(f"/api/v1/projects/{self.projeto.id}/enter-maintenance/")
-        self.projeto.refresh_from_db()
-        self.assertEqual(self.projeto.status, ProjectStatus.MAINTENANCE)
-
-        comissoes = Commission.objects.filter(project=self.projeto).order_by("amount")
-        self.assertEqual(list(comissoes.values_list("amount", flat=True)), [Decimal("300.00"), Decimal("700.00")])
-        self.assertEqual(sum(c.amount for c in comissoes), Decimal("1000.00"))
 
 
 class SubscriptionApiTests(FinanceApiTestCase):

@@ -2,10 +2,8 @@ from rest_framework import serializers
 
 from datetime import date
 
-from django.db.models import Sum
-
 from apps.customers.models import BillingType, Customer, CustomerContact, CustomerKind
-from apps.finance.models import ChargeType, SubscriptionStatus
+from apps.finance.models import SubscriptionStatus
 from apps.finance.models.recurring import RecurrenceType
 from apps.customers.validators import somente_digitos, validar_cnpj, validar_cpf
 from apps.leads.validators import telefone_valido
@@ -217,66 +215,12 @@ class CustomerSerializer(serializers.ModelSerializer):
 
         create_customer_fixed_charges(customer, total)
 
-    def _valor_existente(self, customer):
-        """Valor que o cliente já tem registrado, quando a requisição não mandou um.
-
-        Cobre o caminho em que o valor foi definido num cadastro sem tipo de
-        projeto (as cobranças 30/70 existem, mas o Projeto não), e só depois o
-        tipo é escolhido na edição sem reenviar o número. Antes disso o cliente
-        ficava sem Projeto até o valor ser digitado de novo.
-        """
-        if customer.billing_type == BillingType.FIXED:
-            total = customer.charges.filter(
-                charge_type__in=[ChargeType.INITIAL, ChargeType.FINAL]
-            ).aggregate(total=Sum("amount"))["total"]
-            return total
-        # RECURRING: o valor do projeto é o da assinatura ativa/pausada.
-        sub = (
-            customer.subscriptions.exclude(status=SubscriptionStatus.CANCELLED)
-            .order_by("-created_at")
-            .first()
-        )
-        return sub.amount if sub else None
-
-    def _sync_projeto(self, customer, valor):
-        """Cliente com projeto definido vira um Projeto de verdade, pra aparecer
-        na aba Projetos com status e histórico — antes o projeto ficava só como
-        texto no cadastro e não existia em lugar nenhum.
-
-        Só cria quando há um valor: `Project.amount` é obrigatório. Quando a
-        requisição não mandou o valor (editar só o tipo do projeto), ele é
-        resolvido do que o cliente já tem — cobranças 30/70 ou assinatura.
-        Um projeto por cliente — reabrir o cadastro não duplica.
-        """
-        if not customer.project_type:
-            return
-        if valor is None:
-            valor = self._valor_existente(customer)
-        if valor is None:
-            return
-        from apps.projects.models import Project
-
-        if Project.objects.filter(customer=customer).exists():
-            return
-
-        ator = getattr(self.context.get("request"), "user", None) or customer.created_by
-        nome = customer.project_notes.strip() or customer.get_project_type_display()
-        Project.objects.create(
-            customer=customer,
-            name=nome[:200],
-            project_type=customer.project_type,
-            description=customer.project_notes,
-            responsible=ator,
-            amount=valor,
-        )
-
     def create(self, validated_data):
         recorrencia = self._extrair_recorrencia(validated_data)
         total_fixo = validated_data.pop("fixed_total_amount", None)
         customer = super().create(validated_data)
         self._sync_assinatura(customer, recorrencia)
         self._sync_cobrancas_fixas(customer, total_fixo)
-        self._sync_projeto(customer, total_fixo or recorrencia.get("recurring_amount"))
         return customer
 
     def update(self, instance, validated_data):
@@ -285,5 +229,4 @@ class CustomerSerializer(serializers.ModelSerializer):
         customer = super().update(instance, validated_data)
         self._sync_assinatura(customer, recorrencia)
         self._sync_cobrancas_fixas(customer, total_fixo)
-        self._sync_projeto(customer, total_fixo or recorrencia.get("recurring_amount"))
         return customer

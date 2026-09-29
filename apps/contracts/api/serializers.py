@@ -11,7 +11,7 @@ class ContractSerializer(serializers.ModelSerializer):
     class Meta:
         model = Contract
         fields = (
-            "id", "number", "status", "customer", "customer_name", "customer_document", "project",
+            "id", "number", "status", "customer", "customer_name", "customer_document",
             "objeto", "total_amount", "condicoes_pagamento",
             "prazo_dias", "garantia_dias", "multa_atraso_percent", "juros_mes_percent",
             "suspensao_dias", "propriedade_codigo",

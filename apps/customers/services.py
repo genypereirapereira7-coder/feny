@@ -13,33 +13,24 @@ def excluir_com_vinculos(customer) -> dict:
     confirmação na tela e do parâmetro `?force=true` na API.
 
     A ordem importa: receita depende de pagamento, que depende de cobrança;
-    comissão depende de projeto. Fora de ordem o banco recusa no meio e deixa
+    comissão depende de pagamento. Fora de ordem o banco recusa no meio e deixa
     lixo pela metade. Tudo numa transação — ou sai inteiro, ou não sai nada.
 
     Devolve a contagem do que saiu, pra tela poder dizer o que sumiu em vez de
     um "pronto" vago.
     """
-    from apps.finance.models import Charge, Payment, RecurringSubscription, Revenue
+    from apps.finance.models import Charge, Commission, Payment, RecurringSubscription, Revenue
 
     contagem: dict[str, int] = {}
 
     with transaction.atomic():
+        # Comissão sai antes do pagamento: a FK é PROTECT, então apagar o
+        # pagamento antes deixaria a comissão órfã travando a transação.
+        contagem["comissões"] = Commission.objects.filter(payment__charge__customer=customer).delete()[0]
         contagem["receitas"] = Revenue.objects.filter(payment__charge__customer=customer).delete()[0]
         contagem["pagamentos"] = Payment.objects.filter(charge__customer=customer).delete()[0]
         contagem["cobranças"] = Charge.objects.filter(customer=customer).delete()[0]
         contagem["recorrências"] = RecurringSubscription.objects.filter(customer=customer).delete()[0]
-
-        # Módulos que ainda existem no backend e também prendem o cliente. O
-        # import é local e tolerante porque eles estão em vias de sair do
-        # sistema — quando saírem, isto continua funcionando sem edição.
-        try:
-            from apps.finance.models import Commission
-            from apps.projects.models import Project
-
-            contagem["comissões"] = Commission.objects.filter(project__customer=customer).delete()[0]
-            contagem["projetos"] = Project.objects.filter(customer=customer).delete()[0]
-        except ImportError:  # pragma: no cover
-            pass
 
         try:
             from apps.quotations.models import Quotation

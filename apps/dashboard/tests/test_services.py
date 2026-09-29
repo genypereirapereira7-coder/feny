@@ -3,12 +3,10 @@ from decimal import Decimal
 
 from django.test import TestCase
 
-from apps.core.choices import PaymentMethod, ProjectType
+from apps.core.choices import PaymentMethod
 from apps.customers.models import Customer, CustomerKind
 from apps.dashboard import services
 from apps.finance.models import RecurringSubscription, SubscriptionStatus, Charge, ChargeStatus, ChargeType
-from apps.projects.models import Project, ProjectStatus
-from apps.quotations.models import Quotation, QuotationStatus
 from apps.users.models import Role, User
 
 
@@ -81,29 +79,9 @@ class FinanceSummaryTests(DashboardServicesTestCase):
         self.assertEqual(Decimal(resultado["monthly_recurring"]), Decimal("0"))
 
 
-class SalesAndDeveloperSummaryTests(DashboardServicesTestCase):
-    def test_developer_summary_e_escopado_ao_proprio_responsavel(self):
-        outro_dev = User.objects.create_user(username="dev2", password="senha-forte-123", role=Role.DEVELOPER)
-        orcamento = Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="x", amount="1000.00", status=QuotationStatus.APPROVED, decided_by=self.gerente,
-        )
-        Project.objects.create(
-            customer=self.cliente, quotation=orcamento, name="x", project_type=ProjectType.WEBSITE,
-            responsible=self.dev, amount="1000.00", status=ProjectStatus.APPROVED,
-        )
-
-        resultado_dev = services.developer_summary(self.dev)
-        resultado_outro = services.developer_summary(outro_dev)
-        self.assertEqual(resultado_dev["projects_by_status"][ProjectStatus.APPROVED], 1)
-        self.assertEqual(resultado_outro["projects_by_status"][ProjectStatus.APPROVED], 0)
-
-
 class BuildSummaryRoleDispatchTests(DashboardServicesTestCase):
-    def test_admin_e_gerente_veem_tudo(self):
+    def test_admin_e_gerente_veem_finance_e_customers(self):
         resultado = services.build_summary(self.gerente)
-        self.assertNotIn("quotations", resultado)
-        self.assertIn("projects", resultado)
         self.assertIn("finance", resultado)
         self.assertIn("customers", resultado)
 
@@ -112,18 +90,18 @@ class BuildSummaryRoleDispatchTests(DashboardServicesTestCase):
         resultado = services.build_summary(financeiro)
         self.assertEqual(set(resultado), {"finance", "customers"})
 
-    def test_vendedor_ve_projetos_e_clientes(self):
+    def test_vendedor_ve_so_clientes(self):
         resultado = services.build_summary(self.vendedor)
-        self.assertEqual(set(resultado), {"projects", "customers"})
+        self.assertEqual(set(resultado), {"customers"})
 
-    def test_developer_ve_so_projects_by_status(self):
+    def test_developer_nao_ve_nenhuma_secao(self):
         resultado = services.build_summary(self.dev)
-        self.assertEqual(set(resultado), {"projects_by_status"})
+        self.assertEqual(set(resultado), set())
 
-    def test_support_ve_so_projects_sem_finance(self):
+    def test_support_nao_ve_nenhuma_secao(self):
         suporte = User.objects.create_user(username="s1", password="senha-forte-123", role=Role.SUPPORT)
         resultado = services.build_summary(suporte)
-        self.assertEqual(set(resultado), {"projects"})
+        self.assertEqual(set(resultado), set())
 
 
 class SobrouNoMesTests(DashboardServicesTestCase):

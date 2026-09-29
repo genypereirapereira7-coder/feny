@@ -62,7 +62,7 @@ class UserViewSetPermissionTests(APITestCase):
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
 
     def test_gerente_lista_usuarios(self):
-        """Precisa pra escolher o responsável ao gerar um projeto (apps.projects)."""
+        """Precisa pra distribuir o trabalho entre a equipe."""
         self.client.force_authenticate(self.gerente)
         resposta = self.client.get("/api/v1/users/")
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)

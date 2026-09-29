@@ -41,10 +41,6 @@ class Contract(BaseModel):
     customer = models.ForeignKey(
         "customers.Customer", related_name="contracts", on_delete=models.CASCADE
     )
-    project = models.ForeignKey(
-        "projects.Project", null=True, blank=True, related_name="contracts",
-        on_delete=models.SET_NULL,
-    )
     number = models.CharField(max_length=30, unique=True)
     status = models.CharField(
         max_length=20, choices=ContractStatus.choices, default=ContractStatus.DRAFT, db_index=True

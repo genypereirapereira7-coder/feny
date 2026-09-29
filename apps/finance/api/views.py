@@ -6,14 +6,12 @@ from apps.core.exceptions import DomainError
 from apps.finance import services
 from apps.whatsapp.exceptions import EvolutionApiError
 from apps.finance.api.serializers import (
-    ChargeCreateSerializer,
     ChargeSerializer,
     CommissionSerializer,
     ConfirmPaymentSerializer,
     ExpenseSerializer,
     PaymentSerializer,
     RevenueSerializer,
-    SendProjectChargeSerializer,
     SubscriptionSerializer,
     RecurringExpenseSerializer,
 )
@@ -40,55 +38,18 @@ class ChargeViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.G
     `create-initial`/`create-final` (o valor é sempre calculado, nunca
     informado) e só muda de estado por `confirm-payment`/`cancel`."""
 
-    queryset = Charge.objects.select_related("project", "customer")
+    queryset = Charge.objects.select_related("customer")
     serializer_class = ChargeSerializer
     permission_classes = [ChargePermission]
 
     def get_queryset(self):
         qs = super().get_queryset()
-        # `?project=`/`?customer=`/`?status=` — frontend §22/§26/§30.
-        for campo in ("project", "customer", "status"):
+        # `?customer=`/`?status=` — frontend §22/§26/§30.
+        for campo in ("customer", "status"):
             valor = self.request.query_params.get(campo)
             if valor:
                 qs = qs.filter(**{campo if campo == "status" else f"{campo}_id": valor})
         return qs
-
-    @action(detail=False, methods=["post"], url_path="send-project-charge")
-    def send_project_charge(self, request):
-        """Botão da tela do projeto: cria (se preciso) e dispara no WhatsApp a
-        cobrança do sinal (30%) ou do saldo (70%). Idempotente — não duplica."""
-        entrada = SendProjectChargeSerializer(data=request.data)
-        entrada.is_valid(raise_exception=True)
-        try:
-            charge, erro_envio = services.send_project_charge(actor=request.user, **entrada.validated_data)
-        except DomainError as exc:
-            return Response({"detail": str(exc)}, status=400)
-        if erro_envio:
-            # A cobrança existe; só o envio falhou. Dizer isso evita o usuário
-            # clicar de novo achando que nada aconteceu e gerar duplicata.
-            return Response(
-                {"detail": f"Cobrança gerada, mas não foi enviada no WhatsApp: {erro_envio}",
-                 "charge": ChargeSerializer(charge).data},
-                status=200,
-            )
-        return Response(
-            {"detail": "Cobrança enviada no WhatsApp.", "charge": ChargeSerializer(charge).data},
-            status=200,
-        )
-
-    @action(detail=False, methods=["post"], url_path="create-initial")
-    def create_initial(self, request):
-        entrada = ChargeCreateSerializer(data=request.data)
-        entrada.is_valid(raise_exception=True)
-        charge = services.create_initial_charge(actor=request.user, **entrada.validated_data)
-        return Response(ChargeSerializer(charge).data, status=201)
-
-    @action(detail=False, methods=["post"], url_path="create-final")
-    def create_final(self, request):
-        entrada = ChargeCreateSerializer(data=request.data)
-        entrada.is_valid(raise_exception=True)
-        charge = services.create_final_charge(actor=request.user, **entrada.validated_data)
-        return Response(ChargeSerializer(charge).data, status=201)
 
     @action(detail=True, methods=["post"], url_path="confirm-payment")
     def confirm_payment(self, request, pk=None):
@@ -238,7 +199,7 @@ class SubscriptionViewSet(
 ):
     """Sem `destroy` — assinatura se cancela (`cancel`), não se apaga."""
 
-    queryset = RecurringSubscription.objects.select_related("customer", "project")
+    queryset = RecurringSubscription.objects.select_related("customer")
     serializer_class = SubscriptionSerializer
     permission_classes = [SubscriptionPermission]
 
@@ -277,7 +238,7 @@ class SubscriptionViewSet(
 
 
 class CommissionViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
-    queryset = Commission.objects.select_related("sales_rep", "project")
+    queryset = Commission.objects.select_related("sales_rep")
     serializer_class = CommissionSerializer
     permission_classes = [CommissionPermission]
 

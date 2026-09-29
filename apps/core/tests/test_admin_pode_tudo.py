@@ -31,7 +31,6 @@ MODULOS_DE_ROTA = [
     "apps.documents.api.urls",
     "apps.finance.api.urls",
     "apps.leads.api.urls",
-    "apps.projects.api.urls",
     "apps.quotations.api.urls",
     "apps.support.api.urls",
     "apps.users.api.urls",
@@ -121,8 +120,7 @@ class AdminPodeTudoTests(TestCase):
         """Se um dia os routers mudarem de forma, o teste acima passaria
         varrendo uma lista vazia sem ninguém notar."""
         encontrados = list(_viewsets_registrados())
-        self.assertGreaterEqual(len(encontrados), 10)
+        self.assertGreaterEqual(len(encontrados), 9)
         nomes = {v.__name__ for _, v in encontrados}
         self.assertIn("ContractViewSet", nomes)
-        self.assertIn("ProjectViewSet", nomes)
         self.assertIn("ChargeViewSet", nomes)

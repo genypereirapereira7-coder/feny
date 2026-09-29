@@ -22,7 +22,7 @@ import { api } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
 import { formatBRL } from "../../lib/format"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
-import type { Charge, Customer, PaginatedResponse, Payment, Project } from "../../lib/types"
+import type { Charge, Customer, PaginatedResponse, Payment } from "../../lib/types"
 
 export function ChargeDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -42,11 +42,6 @@ export function ChargeDetailPage() {
     queryKey: ["customer", cobranca?.customer],
     queryFn: async () => (await api.get<Customer>(`/customers/${cobranca?.customer}/`)).data,
     enabled: !!cobranca,
-  })
-  const { data: projeto } = useQuery({
-    queryKey: ["project", cobranca?.project],
-    queryFn: async () => (await api.get<Project>(`/projects/${cobranca?.project}/`)).data,
-    enabled: !!cobranca?.project,
   })
   const { data: pagamentos } = useQuery({
     queryKey: ["payments", "charge", id],
@@ -92,7 +87,6 @@ export function ChargeDetailPage() {
             <h1 className="text-lg font-semibold text-slate-100">{cliente?.legal_name ?? cobranca.customer}</h1>
             <p className="text-sm text-slate-500">
               {ROTULO_TIPO_COBRANCA[cobranca.charge_type]}
-              {projeto && ` — ${projeto.name}`}
             </p>
           </div>
           <StatusBadge status={cobranca.status} />

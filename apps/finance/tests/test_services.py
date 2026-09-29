@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from apps.audit.models import AuditLog
-from apps.core.choices import PaymentMethod, ProjectType
+from apps.core.choices import PaymentMethod
 from apps.core.exceptions import DomainError
 from apps.customers.models import Customer, CustomerKind
 from apps.finance import services
@@ -21,8 +21,6 @@ from apps.finance.models import (
     SubscriptionStatus,
 )
 from apps.notifications.models import Notification, NotificationChannel, NotificationStatus
-from apps.projects.models import Project, ProjectStatus
-from apps.quotations.models import Quotation, QuotationStatus
 from apps.users.models import Role, User
 
 
@@ -38,135 +36,20 @@ class FinanceServicesTestCase(TestCase):
             preferred_payment_method=PaymentMethod.BOLETO, created_by=self.vendedor,
             phone="11999999999",
         )
-        self.orcamento = Quotation.objects.create(
-            customer=self.cliente, sales_rep=self.vendedor, service_type=ProjectType.WEBSITE,
-            description="Site institucional", amount="10000.00",
-            status=QuotationStatus.APPROVED, decided_by=self.gerente,
+
+    def _cobranca_inicial(self, amount="3000.00", status=ChargeStatus.PENDING) -> Charge:
+        """Cobra o sinal (30%) do cliente FIXO, direto no cadastro — é o fluxo
+        que substituiu a cobrança por projeto."""
+        return Charge.objects.create(
+            customer=self.cliente, charge_type=ChargeType.INITIAL, percentage=Decimal("30.00"),
+            amount=Decimal(amount), due_date=date.today(), payment_method=PaymentMethod.BOLETO,
+            status=status,
         )
-
-    def _criar_projeto(self, **overrides) -> Project:
-        dados = dict(
-            customer=self.cliente, quotation=self.orcamento, name="Site institucional",
-            project_type=ProjectType.WEBSITE, responsible=self.dev, amount=Decimal("10000.00"),
-            status=ProjectStatus.APPROVED,
-        )
-        dados.update(overrides)
-        return Project.objects.create(**dados)
-
-
-class CreateInitialChargeTests(FinanceServicesTestCase):
-    def test_cria_cobranca_de_30_por_cento_e_avanca_projeto(self):
-        projeto = self._criar_projeto()
-
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
-
-        self.assertEqual(cobranca.charge_type, ChargeType.INITIAL)
-        self.assertEqual(cobranca.amount, Decimal("3000.00"))
-        self.assertEqual(cobranca.percentage, Decimal("30.00"))
-        self.assertEqual(cobranca.status, ChargeStatus.PENDING)
-        self.assertEqual(cobranca.payment_method, self.cliente.preferred_payment_method)
-
-        projeto.refresh_from_db()
-        self.assertEqual(projeto.status, ProjectStatus.AWAITING_INITIAL_PAYMENT)
-
-    def test_nao_cria_cobranca_inicial_duas_vezes(self):
-        projeto = self._criar_projeto()
-        services.create_initial_charge(projeto, self.financeiro)
-
-        with self.assertRaises(DomainError):
-            services.create_initial_charge(projeto, self.financeiro)
-
-    def test_nao_cria_de_projeto_fora_de_ordem(self):
-        projeto = self._criar_projeto(status=ProjectStatus.IN_DEVELOPMENT)
-        with self.assertRaises(DomainError):
-            services.create_initial_charge(projeto, self.financeiro)
-
-
-class CreateFinalChargeTests(FinanceServicesTestCase):
-    def test_cria_cobranca_final_por_subtracao_do_ja_cobrado(self):
-        projeto = self._criar_projeto(status=ProjectStatus.ACCEPTED)
-        Charge.objects.create(
-            project=projeto, customer=self.cliente, charge_type=ChargeType.INITIAL,
-            percentage=Decimal("30.00"), amount=Decimal("3000.00"), due_date="2026-01-01",
-            payment_method=PaymentMethod.BOLETO, status=ChargeStatus.PAID,
-        )
-
-        cobranca = services.create_final_charge(projeto, self.financeiro)
-
-        self.assertEqual(cobranca.charge_type, ChargeType.FINAL)
-        self.assertEqual(cobranca.amount, Decimal("7000.00"))
-
-        projeto.refresh_from_db()
-        self.assertEqual(projeto.status, ProjectStatus.AWAITING_FINAL_PAYMENT)
-
-    def test_ignora_cobranca_cancelada_no_calculo(self):
-        """Uma `Charge` cancelada não conta como "já cobrado" — senão o saldo
-        final ficaria errado pra menos."""
-        projeto = self._criar_projeto(status=ProjectStatus.ACCEPTED)
-        Charge.objects.create(
-            project=projeto, customer=self.cliente, charge_type=ChargeType.INITIAL,
-            percentage=Decimal("30.00"), amount=Decimal("3000.00"), due_date="2026-01-01",
-            payment_method=PaymentMethod.BOLETO, status=ChargeStatus.CANCELLED,
-        )
-
-        cobranca = services.create_final_charge(projeto, self.financeiro)
-        self.assertEqual(cobranca.amount, Decimal("10000.00"))
-
-    def test_nao_cria_de_projeto_fora_de_ordem(self):
-        projeto = self._criar_projeto(status=ProjectStatus.IN_DEVELOPMENT)
-        with self.assertRaises(DomainError):
-            services.create_final_charge(projeto, self.financeiro)
-
-
-class SendProjectChargeTests(FinanceServicesTestCase):
-    """O botão da tela do projeto — cria (se preciso) e envia a cobrança."""
-
-    def test_cria_e_envia_cobranca_do_sinal(self):
-        projeto = self._criar_projeto()
-
-        with patch("apps.finance.services.send_charge_whatsapp") as mock_enviar:
-            charge, erro = services.send_project_charge(projeto, self.financeiro, charge_type=ChargeType.INITIAL)
-
-        self.assertIsNone(erro)
-        self.assertEqual(charge.charge_type, ChargeType.INITIAL)
-        self.assertEqual(charge.amount, Decimal("3000.00"))
-        mock_enviar.assert_called_once_with(charge)
-
-        projeto.refresh_from_db()
-        self.assertEqual(projeto.status, ProjectStatus.AWAITING_INITIAL_PAYMENT)
-
-    def test_reenvia_cobranca_existente_sem_duplicar(self):
-        projeto = self._criar_projeto()
-        services.create_initial_charge(projeto, self.financeiro)
-
-        with patch("apps.finance.services.send_charge_whatsapp") as mock_enviar:
-            charge, erro = services.send_project_charge(projeto, self.financeiro, charge_type=ChargeType.INITIAL)
-
-        self.assertIsNone(erro)
-        self.assertEqual(Charge.objects.filter(project=projeto, charge_type=ChargeType.INITIAL).count(), 1)
-        mock_enviar.assert_called_once_with(charge)
-
-    def test_cria_e_envia_cobranca_do_saldo(self):
-        projeto = self._criar_projeto(status=ProjectStatus.ACCEPTED)
-        Charge.objects.create(
-            project=projeto, customer=self.cliente, charge_type=ChargeType.INITIAL,
-            percentage=Decimal("30.00"), amount=Decimal("3000.00"), due_date="2026-01-01",
-            payment_method=PaymentMethod.BOLETO, status=ChargeStatus.PENDING,
-        )
-
-        with patch("apps.finance.services.send_charge_whatsapp") as mock_enviar:
-            charge, erro = services.send_project_charge(projeto, self.financeiro, charge_type=ChargeType.FINAL)
-
-        self.assertIsNone(erro)
-        self.assertEqual(charge.charge_type, ChargeType.FINAL)
-        self.assertEqual(charge.amount, Decimal("7000.00"))
-        mock_enviar.assert_called_once_with(charge)
 
 
 class ConfirmPaymentTests(FinanceServicesTestCase):
     def _cobranca_inicial_pendente(self) -> Charge:
-        projeto = self._criar_projeto()
-        return services.create_initial_charge(projeto, self.financeiro)
+        return self._cobranca_inicial()
 
     def test_confirma_pagamento_gera_payment_revenue_e_comissao(self):
         cobranca = self._cobranca_inicial_pendente()
@@ -191,9 +74,6 @@ class ConfirmPaymentTests(FinanceServicesTestCase):
         self.assertEqual(comissao.percentage, Decimal("10.00"))
         self.assertEqual(comissao.amount, Decimal("300.00"))
         self.assertEqual(comissao.status, Commission.Status.PENDING)
-
-        cobranca.project.refresh_from_db()
-        self.assertEqual(cobranca.project.status, ProjectStatus.INITIAL_PAYMENT_CONFIRMED)
 
     def test_segunda_notificacao_do_mesmo_external_id_e_ignorada(self):
         """Idempotência (§8.3): reprocessar o mesmo `external_id` não gera um
@@ -262,8 +142,7 @@ class IssueChargeTests(FinanceServicesTestCase):
     @patch("apps.finance.services.mercadopago_adapter.create_charge_preference")
     def test_emite_cobranca_grava_external_id_e_link(self, mock_create_preference):
         mock_create_preference.return_value = {"external_id": "pref-1", "payment_link": "https://pay/1"}
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
 
         emitida = services.issue_charge(cobranca, self.financeiro)
 
@@ -281,8 +160,7 @@ class IssueChargeTests(FinanceServicesTestCase):
     @patch("apps.finance.services.mercadopago_adapter.create_charge_preference")
     def test_nao_emite_duas_vezes(self, mock_create_preference):
         mock_create_preference.return_value = {"external_id": "pref-1", "payment_link": "https://pay/1"}
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
         services.issue_charge(cobranca, self.financeiro)
 
         with self.assertRaises(DomainError):
@@ -292,8 +170,7 @@ class IssueChargeTests(FinanceServicesTestCase):
         """Sem `MERCADOPAGO_ACCESS_TOKEN` configurado (like num ambiente de
         dev sem credencial real), o erro chega como `DomainError` — 400
         arrumado, não uma 500 vazando de dentro de `client.py`."""
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
 
         with self.assertRaises(DomainError):
             services.issue_charge(cobranca, self.financeiro)
@@ -301,16 +178,14 @@ class IssueChargeTests(FinanceServicesTestCase):
 
 class CancelChargeTests(FinanceServicesTestCase):
     def test_cancela_cobranca_pendente(self):
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
 
         services.cancel_charge(cobranca, self.financeiro)
         cobranca.refresh_from_db()
         self.assertEqual(cobranca.status, ChargeStatus.CANCELLED)
 
     def test_nao_cancela_cobranca_paga(self):
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
         services.confirm_payment(cobranca, self.financeiro, external_id="mp-1", amount=Decimal("3000.00"), method="PIX")
 
         with self.assertRaises(DomainError):
@@ -337,10 +212,9 @@ class ExpenseAndCommissionServiceTests(FinanceServicesTestCase):
             services.pay_expense(despesa, self.financeiro)
 
     def test_paga_comissao_pendente(self):
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
         services.confirm_payment(cobranca, self.financeiro, external_id="mp-1", amount=Decimal("3000.00"), method="PIX")
-        comissao = Commission.objects.get(project=projeto)
+        comissao = Commission.objects.get(payment__charge=cobranca)
 
         services.pay_commission(comissao, self.financeiro)
         comissao.refresh_from_db()
@@ -474,8 +348,7 @@ class ReconciliarPagamentosTests(FinanceServicesTestCase):
     existir a possibilidade de cobrar de novo um cliente que já pagou."""
 
     def _cobranca_pendente(self) -> Charge:
-        projeto = self._criar_projeto()
-        return services.create_initial_charge(projeto, self.financeiro)
+        return self._cobranca_inicial()
 
     def _pagamento_mp(self, cobranca, **overrides) -> dict:
         dados = {
@@ -641,8 +514,7 @@ class ComprovanteTests(FinanceServicesTestCase):
     entre clientes é o tipo de erro que só aparece quando alguém reclama."""
 
     def _pagar(self, valor="1000.00"):
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial(amount=valor)
         services.confirm_payment(
             cobranca, self.financeiro, external_id=f"mp-{valor}-{cobranca.id}",
             amount=Decimal(valor), method="pix",
@@ -711,8 +583,7 @@ class ComprovanteTests(FinanceServicesTestCase):
 
 class PaginaDoComprovanteTests(FinanceServicesTestCase):
     def _pagamento(self):
-        projeto = self._criar_projeto()
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial()
         services.confirm_payment(
             cobranca, self.financeiro, external_id="mp-pagina", amount=Decimal("3000.00"), method="pix",
         )
@@ -942,8 +813,7 @@ class FormatacaoDoValorNaMensagemTests(FinanceServicesTestCase):
     errado — "R$ 1350,00" passa fácil por mil e trezentos ou treze mil."""
 
     def test_valor_de_milhar_sai_com_separador(self):
-        projeto = self._criar_projeto(amount=Decimal("4500.00"))
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial(amount="1350.00")
 
         texto = services.montar_mensagem_da_cobranca(cobranca)
 
@@ -951,7 +821,6 @@ class FormatacaoDoValorNaMensagemTests(FinanceServicesTestCase):
         self.assertNotIn("R$ 1350,00", texto)
 
     def test_valor_sem_milhar_continua_certo(self):
-        projeto = self._criar_projeto(amount=Decimal("800.00"))
-        cobranca = services.create_initial_charge(projeto, self.financeiro)
+        cobranca = self._cobranca_inicial(amount="240.00")
 
         self.assertIn("R$ 240,00", services.montar_mensagem_da_cobranca(cobranca))

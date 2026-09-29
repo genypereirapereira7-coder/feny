@@ -1,5 +1,4 @@
 import {
-  Briefcase,
   ChevronDown,
   FileSignature,
   Globe,
@@ -34,7 +33,6 @@ const TITULO_ROTA: Record<string, string> = {
   [PAINEL]: "Painel",
   [`${PAINEL}/clientes`]: "Clientes",
   [`${PAINEL}/leads`]: "Leads do site",
-  [`${PAINEL}/projetos`]: "Projetos",
   [`${PAINEL}/financeiro/cobrancas`]: "Contas a receber",
   [`${PAINEL}/financeiro/assinaturas`]: "Recorrências",
   [`${PAINEL}/contratos`]: "Contratos",
@@ -69,7 +67,6 @@ const GRUPOS_NAV: GrupoNav[] = [
       { to: `${PAINEL}/clientes`, label: "Clientes", icon: Users },
     ],
   },
-  { label: "Projetos", itens: [{ to: `${PAINEL}/projetos`, label: "Projetos", icon: Briefcase }] },
   {
     label: "Financeiro",
     itens: [

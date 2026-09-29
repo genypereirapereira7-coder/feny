@@ -5,7 +5,7 @@ from apps.finance.models import Charge, Commission, Expense, Payment, RecurringS
 
 @admin.register(Charge)
 class ChargeAdmin(admin.ModelAdmin):
-    list_display = ("charge_type", "customer", "project", "amount", "status", "due_date")
+    list_display = ("charge_type", "customer", "amount", "status", "due_date")
     list_filter = ("charge_type", "status")
     search_fields = ("customer__legal_name", "external_id")
 
@@ -31,7 +31,7 @@ class ExpenseAdmin(admin.ModelAdmin):
 
 @admin.register(Commission)
 class CommissionAdmin(admin.ModelAdmin):
-    list_display = ("sales_rep", "project", "amount", "status", "created_at")
+    list_display = ("sales_rep", "amount", "status", "created_at")
     list_filter = ("status",)
     readonly_fields = ("payment",)
 
