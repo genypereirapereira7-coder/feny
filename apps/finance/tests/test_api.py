@@ -253,14 +253,15 @@ class FullProjectLifecycleIntegrationTest(FinanceApiTestCase):
             {"external_id": "mp-final", "amount": "7000.00", "method": "PIX"},
         )
         self.projeto.refresh_from_db()
-        self.assertEqual(self.projeto.status, ProjectStatus.FINAL_PAYMENT_CONFIRMED)
+        # Saldo (70%) pago: o projeto já vai direto pra "Entregue" (opção A),
+        # sem parar em "pagamento final confirmado" nem precisar do botão.
+        self.assertEqual(self.projeto.status, ProjectStatus.DELIVERED)
+        self.assertIsNotNone(self.projeto.delivered_at)
 
         self.client.force_authenticate(self.gerente)
-        self.client.post(f"/api/v1/projects/{self.projeto.id}/mark-delivered/")
         self.client.post(f"/api/v1/projects/{self.projeto.id}/enter-maintenance/")
         self.projeto.refresh_from_db()
         self.assertEqual(self.projeto.status, ProjectStatus.MAINTENANCE)
-        self.assertIsNotNone(self.projeto.delivered_at)
 
         comissoes = Commission.objects.filter(project=self.projeto).order_by("amount")
         self.assertEqual(list(comissoes.values_list("amount", flat=True)), [Decimal("300.00"), Decimal("700.00")])

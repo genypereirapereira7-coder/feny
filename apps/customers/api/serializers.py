@@ -2,8 +2,10 @@ from rest_framework import serializers
 
 from datetime import date
 
+from django.db.models import Sum
+
 from apps.customers.models import BillingType, Customer, CustomerContact, CustomerKind
-from apps.finance.models import SubscriptionStatus
+from apps.finance.models import ChargeType, SubscriptionStatus
 from apps.finance.models.recurring import RecurrenceType
 from apps.customers.validators import somente_digitos, validar_cnpj, validar_cpf
 from apps.leads.validators import telefone_valido
@@ -215,16 +217,42 @@ class CustomerSerializer(serializers.ModelSerializer):
 
         create_customer_fixed_charges(customer, total)
 
+    def _valor_existente(self, customer):
+        """Valor que o cliente já tem registrado, quando a requisição não mandou um.
+
+        Cobre o caminho em que o valor foi definido num cadastro sem tipo de
+        projeto (as cobranças 30/70 existem, mas o Projeto não), e só depois o
+        tipo é escolhido na edição sem reenviar o número. Antes disso o cliente
+        ficava sem Projeto até o valor ser digitado de novo.
+        """
+        if customer.billing_type == BillingType.FIXED:
+            total = customer.charges.filter(
+                charge_type__in=[ChargeType.INITIAL, ChargeType.FINAL]
+            ).aggregate(total=Sum("amount"))["total"]
+            return total
+        # RECURRING: o valor do projeto é o da assinatura ativa/pausada.
+        sub = (
+            customer.subscriptions.exclude(status=SubscriptionStatus.CANCELLED)
+            .order_by("-created_at")
+            .first()
+        )
+        return sub.amount if sub else None
+
     def _sync_projeto(self, customer, valor):
         """Cliente com projeto definido vira um Projeto de verdade, pra aparecer
         na aba Projetos com status e histórico — antes o projeto ficava só como
         texto no cadastro e não existia em lugar nenhum.
 
-        Só cria quando já há um valor: `Project.amount` é obrigatório. Sem
-        valor, o projeto nasce depois, quando o valor for definido na edição.
+        Só cria quando há um valor: `Project.amount` é obrigatório. Quando a
+        requisição não mandou o valor (editar só o tipo do projeto), ele é
+        resolvido do que o cliente já tem — cobranças 30/70 ou assinatura.
         Um projeto por cliente — reabrir o cadastro não duplica.
         """
-        if not customer.project_type or valor is None:
+        if not customer.project_type:
+            return
+        if valor is None:
+            valor = self._valor_existente(customer)
+        if valor is None:
             return
         from apps.projects.models import Project
 

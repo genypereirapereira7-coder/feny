@@ -10,6 +10,7 @@ administrativa auditada que o §9 já antecipa) — nunca uma view chamada
 diretamente por um `role_required` de funcionário comum.
 """
 
+from django.conf import settings
 from django.utils import timezone
 
 from apps.audit.services import record
@@ -122,6 +123,41 @@ def register_client_acceptance(project: Project, actor) -> Project:
         project, actor, de=ProjectStatus.AWAITING_CLIENT_ACCEPTANCE, para=ProjectStatus.ACCEPTED,
         acao="project.client_accepted",
     )
+
+
+def url_de_aprovacao(project: Project) -> str:
+    """Link público de aprovação. Absoluto, porque o destino é o WhatsApp —
+    caminho relativo não serve pra nada fora do navegador."""
+    base = (getattr(settings, "SITE_BASE_URL", "") or "").rstrip("/")
+    return f"{base}/aprovacao/{project.approval_token}/"
+
+
+def send_approval_link(project: Project, actor) -> Project:
+    """Envia o link de aprovação pro cliente no WhatsApp. O link abre uma
+    página pública onde o cliente clica em "aprovar" — e o sistema marca
+    `ACCEPTED` sozinho, nunca por alguém digitando no painel."""
+    from apps.whatsapp import client as whatsapp_client
+
+    if project.status != ProjectStatus.AWAITING_CLIENT_ACCEPTANCE:
+        raise DomainError("O link de aprovação só é enviado na etapa de aceite do cliente.")
+
+    numero = (project.customer.phone or "").strip()
+    if not numero:
+        raise DomainError("Cliente sem telefone cadastrado — não há pra quem enviar.")
+
+    texto = (
+        f"Olá, {project.customer.legal_name}! Seu projeto *{project.name}* está pronto.\n\n"
+        f"Pra aprovar, abra este link e clique em \"Aprovar\":\n{url_de_aprovacao(project)}"
+    )
+    whatsapp_client.send_text(numero, texto)
+
+    project.approval_sent_at = timezone.now()
+    project.save(update_fields=["approval_sent_at", "updated_at"])
+    record(
+        user=actor, action="project.approval_link_sent", entity=project,
+        before=None, after={"approval_sent_at": str(project.approval_sent_at)},
+    )
+    return project
 
 
 def request_final_payment(project: Project, actor) -> Project:

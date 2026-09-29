@@ -9,7 +9,7 @@ import { formatBRL } from "../../lib/format"
 import { PAINEL } from "../../lib/rotas"
 import { extrairMensagemErro, useToast } from "../../lib/toast"
 import { useLookup } from "../../lib/useLookup"
-import type { Customer, Project, ProjectStatus, User } from "../../lib/types"
+import type { Customer, Project, ProjectStatus, RailwayProject, User } from "../../lib/types"
 
 /** A ação natural de cada etapa — a que o sistema sabe nomear com precisão.
  *  Quando não há uma, sobra o avanço manual, que serve pra qualquer etapa. */
@@ -53,6 +53,35 @@ export function ProjectDetailPage() {
     onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível avançar o projeto.")),
   })
 
+  // Botão de cobrança do sinal (30%) e do saldo (70%): cria (se preciso) e já
+  // dispara no WhatsApp. O backend é idempotente — clicar de novo não duplica.
+  const enviarCobranca = useMutation({
+    mutationFn: (chargeType: "INITIAL" | "FINAL") =>
+      api.post("/finance/charges/send-project-charge/", { project: id, charge_type: chargeType }),
+    onSuccess: (resposta: { data: { detail?: string } }) => {
+      queryClient.invalidateQueries({ queryKey: ["project", id] })
+      queryClient.invalidateQueries({ queryKey: ["charges"] })
+      toast.success(resposta.data.detail ?? "Cobrança enviada no WhatsApp.")
+    },
+    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível enviar a cobrança.")),
+  })
+
+  // Botão de link de aprovação: manda o link público pro WhatsApp do cliente.
+  const enviarLinkAprovacao = useMutation({
+    mutationFn: () => api.post(`/projects/${id}/send-approval-link/`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["project", id] })
+      toast.success("Link de aprovação enviado no WhatsApp.")
+    },
+    onError: (erro: unknown) => toast.error(extrairMensagemErro(erro, "Não foi possível enviar o link de aprovação.")),
+  })
+
+  // Listagem da Railway (hospedagem) — carregada sob demanda, usada na etapa de aceite.
+  const { data: railway } = useQuery({
+    queryKey: ["railway-projects"],
+    queryFn: async () => (await api.get<{ projects: RailwayProject[] }>("/railway/projects/")).data,
+  })
+
   if (isLoading) return <Spinner />
   if (isError || !projeto) return <ErrorState message="Não foi possível carregar este projeto." />
 
@@ -84,9 +113,39 @@ export function ProjectDetailPage() {
       <div className="grid gap-6 sm:grid-cols-[1.4fr_1fr]">
         <Card className="p-5">
           <p className="mb-5 text-sm font-medium text-slate-300">Onde este projeto está</p>
-          <FluxoProjeto status={projeto.status} />
+          <FluxoProjeto status={projeto.status} recorrente={projeto.billing_type === "RECURRING"} />
 
           <div className="mt-6 space-y-2 border-t border-slate-800 pt-4">
+            {projeto.status === "AWAITING_INITIAL_PAYMENT" && (
+              <Button
+                className="w-full"
+                disabled={enviarCobranca.isPending}
+                onClick={() => enviarCobranca.mutate("INITIAL")}
+              >
+                {enviarCobranca.isPending ? "Enviando…" : "Enviar cobrança do sinal (30%)"}
+              </Button>
+            )}
+
+            {projeto.status === "AWAITING_FINAL_PAYMENT" && (
+              <Button
+                className="w-full"
+                disabled={enviarCobranca.isPending}
+                onClick={() => enviarCobranca.mutate("FINAL")}
+              >
+                {enviarCobranca.isPending ? "Enviando…" : "Enviar cobrança do saldo (70%)"}
+              </Button>
+            )}
+
+            {projeto.status === "AWAITING_CLIENT_ACCEPTANCE" && (
+              <Button
+                className="w-full"
+                disabled={enviarLinkAprovacao.isPending}
+                onClick={() => enviarLinkAprovacao.mutate()}
+              >
+                {enviarLinkAprovacao.isPending ? "Enviando…" : "Enviar link de aprovação"}
+              </Button>
+            )}
+
             {proxima && (
               <Button
                 className="w-full"
@@ -163,6 +222,43 @@ export function ProjectDetailPage() {
           </div>
         </Card>
       </div>
+
+      {projeto.status === "AWAITING_CLIENT_ACCEPTANCE" && (
+        <Card className="mt-6 p-5">
+          <p className="mb-4 text-sm font-medium text-slate-300">Hospedagem na Railway</p>
+          {!railway ? (
+            <Spinner />
+          ) : railway.projects.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              Nenhum projeto encontrado na Railway (ou o token não está configurado).
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {railway.projects.map((p) => (
+                <li key={p.id} className="rounded-md border border-slate-800 p-3">
+                  <p className="text-sm font-medium text-slate-200">{p.name}</p>
+                  {p.services.map((s) => (
+                    <div key={s.id} className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                      <span className="font-medium text-slate-300">{s.name}</span>
+                      {s.urls.map((u) => (
+                        <a
+                          key={u}
+                          href={`https://${u}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-indigo-400 hover:underline"
+                        >
+                          {u}
+                        </a>
+                      ))}
+                    </div>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
     </div>
   )
 }

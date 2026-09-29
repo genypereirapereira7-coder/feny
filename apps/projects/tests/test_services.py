@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.test import TestCase
 
 from apps.audit.models import AuditLog
@@ -38,6 +40,26 @@ class ProjectServicesTestCase(TestCase):
         )
         dados.update(overrides)
         return Project.objects.create(**dados)
+
+
+class ApprovalLinkTests(ProjectServicesTestCase):
+    def test_send_approval_link_envia_e_marca_sent_at(self):
+        projeto = self._criar_projeto(status=ProjectStatus.AWAITING_CLIENT_ACCEPTANCE)
+        self.cliente.phone = "11999999999"
+        self.cliente.save(update_fields=["phone"])
+
+        with patch("apps.whatsapp.client.send_text") as mock_send:
+            services.send_approval_link(projeto, self.gerente)
+
+        projeto.refresh_from_db()
+        self.assertIsNotNone(projeto.approval_sent_at)
+        mock_send.assert_called_once()
+        self.assertIn(projeto.approval_token, mock_send.call_args[0][1])
+
+    def test_send_approval_link_fora_da_etapa_levanta_erro(self):
+        projeto = self._criar_projeto(status=ProjectStatus.IN_DEVELOPMENT)
+        with self.assertRaises(DomainError):
+            services.send_approval_link(projeto, self.gerente)
 
 
 class GenerateProjectFromQuotationTests(ProjectServicesTestCase):

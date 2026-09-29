@@ -223,6 +223,9 @@ function NovoClienteModal({ onClose }: { onClose: () => void }) {
     },
     onSuccess: (cliente) => {
       queryClient.invalidateQueries({ queryKey: ["customers"] })
+      // Cadastrar o cliente pode criar um Projeto junto (quando tem tipo e
+      // valor) — derruba o cache da lista pra ele aparecer na aba Projetos.
+      queryClient.invalidateQueries({ queryKey: ["projects"] })
       toast.success("Cliente criado com sucesso.")
       onClose()
       navigate(`/clientes/${cliente.id}`)

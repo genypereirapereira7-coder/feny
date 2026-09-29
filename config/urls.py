@@ -23,6 +23,7 @@ urlpatterns = [
     path("api/v1/settings/", include("apps.core.api.urls")),
     path("api/v1/dashboard/", include("apps.dashboard.api.urls")),
     path("api/v1/reports/", include("apps.reports.api.urls")),
+    path("api/v1/", include("apps.railway.api.urls")),
     # Webhook do agente de IA do WhatsApp (Typebot). Fica sob /api/v1/ — ao
     # contrário do webhook do Mercado Pago, que segue o contrato do provedor —
     # porque aqui o contrato é nosso: quem se adapta é o fluxo do Typebot.
@@ -33,6 +34,9 @@ urlpatterns = [
     # o que o cliente lê tem que vir do servidor, exatamente como está
     # guardado, sem depender de JavaScript. Precisa vir antes do catch-all.
     path("", include("apps.contracts.urls")),
+    # Página pública de aprovação do projeto — o cliente abre o link e aprova.
+    # Mesma ideia do contrato: link sem senha, renderizado no servidor.
+    path("", include("apps.projects.urls")),
     # Comprovante público — mesma ideia do contrato: link sem senha, que o
     # cliente abre no celular e imprime. Antes do catch-all do SPA.
     path("", include("apps.finance.urls")),

@@ -2,11 +2,13 @@ from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.core.exceptions import DomainError
 from apps.projects import services
 from apps.projects.api.serializers import ProjectSerializer
 from apps.projects.models import Project
 from apps.projects.permissions import ProjectPermission
 from apps.users.models import Role
+from apps.whatsapp.exceptions import EvolutionApiError
 
 
 def _filtrar(qs, params):
@@ -68,6 +70,18 @@ class ProjectViewSet(
     @action(detail=True, methods=["post"])
     def accept(self, request, pk=None):
         project = services.register_client_acceptance(self.get_object(), request.user)
+        return Response(self.get_serializer(project).data)
+
+    @action(detail=True, methods=["post"], url_path="send-approval-link")
+    def send_approval_link(self, request, pk=None):
+        """Envia pro WhatsApp do cliente o link público de aprovação. O cliente
+        abre, clica em "aprovar" e o projeto vira `ACCEPTED` sozinho."""
+        try:
+            project = services.send_approval_link(self.get_object(), request.user)
+        except DomainError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        except EvolutionApiError as exc:
+            return Response({"detail": f"Link não enviado no WhatsApp: {exc}"}, status=400)
         return Response(self.get_serializer(project).data)
 
     @action(detail=True, methods=["post"], url_path="avancar-etapa")

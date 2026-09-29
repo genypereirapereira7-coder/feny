@@ -80,3 +80,36 @@ class DispatchPendingTests(TestCase):
 
         self.assertEqual(resultado["total"], 0)
         mock_send.assert_not_called()
+
+
+class DispatchNowTests(TestCase):
+    """Envio imediato, sem esperar o cron — usado no comprovante de pagamento."""
+
+    def _criar_pendente(self, **overrides):
+        dados = dict(channel=NotificationChannel.WHATSAPP, recipient="11999999999", template="cobranca.detalhada", context={})
+        dados.update(overrides)
+        return Notification.objects.create(**dados)
+
+    @patch("apps.whatsapp.service.send")
+    def test_envia_imediatamente_e_marca_sent(self, mock_send):
+        notification = self._criar_pendente()
+
+        resultado = services.dispatch_now(notification)
+
+        notification.refresh_from_db()
+        self.assertTrue(resultado)
+        self.assertEqual(notification.status, NotificationStatus.SENT)
+        self.assertIsNotNone(notification.sent_at)
+        mock_send.assert_called_once_with(notification)
+
+    @patch("apps.whatsapp.service.send", side_effect=Exception("Evolution API fora do ar"))
+    def test_falha_nao_estoura_e_marca_failed(self, mock_send):
+        notification = self._criar_pendente()
+
+        resultado = services.dispatch_now(notification)
+
+        notification.refresh_from_db()
+        self.assertFalse(resultado)
+        self.assertEqual(notification.status, NotificationStatus.FAILED)
+        self.assertEqual(notification.attempts, 1)
+        self.assertIn("Evolution API fora do ar", notification.last_error)

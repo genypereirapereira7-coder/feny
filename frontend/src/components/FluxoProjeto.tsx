@@ -66,14 +66,17 @@ function detalheDaEtapa(etapa: Etapa, status: ProjectStatus): string {
   return "aguardando pagamento"
 }
 
-export function FluxoProjeto({ status }: { status: ProjectStatus }) {
+export function FluxoProjeto({ status, recorrente = false }: { status: ProjectStatus; recorrente?: boolean }) {
+  // Cliente recorrente (mensalidade) não tem sinal nem saldo: o fluxo dele
+  // pula as duas etapas de dinheiro e mostra só os andamentos do projeto.
+  const etapas = recorrente ? ETAPAS.filter((etapa) => !etapa.dinheiro) : ETAPAS
   return (
     <ol className="space-y-0">
-      {ETAPAS.map((etapa, indice) => {
+      {etapas.map((etapa, indice) => {
         const situacao = situacaoDaEtapa(etapa, status)
         const detalhe = detalheDaEtapa(etapa, status)
         const pago = etapa.dinheiro && detalhe === "pago"
-        const ultima = indice === ETAPAS.length - 1
+        const ultima = indice === etapas.length - 1
 
         return (
           <li key={etapa.chave} className="flex gap-3">

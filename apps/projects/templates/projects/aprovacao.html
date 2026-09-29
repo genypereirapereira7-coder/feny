@@ -1,0 +1,47 @@
+{% load static %}<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow">
+  <title>Aprovação do projeto — {{ projeto.name }}</title>
+  <style>
+    :root { --tinta: #0f172a; --suave: #475569; --linha: #e2e8f0; --ok: #047857; --fundo: #f8fafc; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+           background: var(--fundo); color: var(--tinta); line-height: 1.5; }
+    main { max-width: 480px; margin: 40px auto; padding: 0 16px; }
+    .cartao { background: #fff; border: 1px solid var(--linha); border-radius: 12px; padding: 28px; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    .projeto { font-size: 15px; color: var(--suave); }
+    .projeto strong { color: var(--tinta); }
+    button { width: 100%; margin-top: 20px; padding: 14px; font-size: 16px; font-weight: 600;
+             background: #4f46e5; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+    button:hover { background: #4338ca; }
+    .ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: var(--ok);
+          border-radius: 8px; padding: 14px; font-weight: 600; }
+    .rodape { margin-top: 20px; font-size: 12px; color: var(--suave); text-align: center; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="cartao">
+      <h1>Aprovação do projeto</h1>
+      {% if ja_aprovado %}
+        <p class="ok">Este projeto já foi aprovado. Obrigado! &#10003;</p>
+        <p class="projeto">Projeto: <strong>{{ projeto.name }}</strong></p>
+      {% else %}
+        <p class="projeto">Olá, <strong>{{ projeto.customer.legal_name }}</strong>!</p>
+        <p class="projeto">
+          Seu projeto <strong>{{ projeto.name }}</strong> está pronto para sua aprovação.
+        </p>
+        <form method="post" action="{% url 'aprovacao-aprovar' token=projeto.approval_token %}">
+          {% csrf_token %}
+          <button type="submit">Aprovar projeto</button>
+        </form>
+      {% endif %}
+    </div>
+    <p class="rodape">Ao aprovar, você confirma que o projeto está de acordo com o combinado.</p>
+  </main>
+</body>
+</html>

@@ -4,6 +4,7 @@ from apps.core.choices import PaymentMethod
 from apps.finance import services
 from apps.finance.models import (
     Charge,
+    ChargeType,
     Commission,
     Expense,
     Payment,
@@ -54,6 +55,14 @@ class ChargeCreateSerializer(serializers.Serializer):
     project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all())
     due_date = serializers.DateField(required=False)
     payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)
+
+
+class SendProjectChargeSerializer(serializers.Serializer):
+    """Entrada do botão "enviar cobrança do sinal/saldo" da tela do projeto —
+    o valor é sempre calculado pelo service, então só vai o projeto e o tipo."""
+
+    project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all())
+    charge_type = serializers.ChoiceField(choices=[ChargeType.INITIAL, ChargeType.FINAL])
 
 
 class ConfirmPaymentSerializer(serializers.Serializer):

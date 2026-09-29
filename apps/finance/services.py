@@ -302,6 +302,39 @@ def create_final_charge(project: Project, actor, *, due_date=None, payment_metho
         return charge
 
 
+def send_project_charge(project: Project, actor, *, charge_type: str):
+    """Cria (se preciso) e envia no WhatsApp a cobrança do sinal ou do saldo.
+
+    O botão da tela do projeto precisa ser idempotente: reabrir a tela e clicar
+    de novo não pode gerar uma segunda cobrança do mesmo tipo. Então procura a
+    cobrança existente (ignorando cancelada) e só cria se não houver. Devolve
+    `(charge, erro_do_envio)` — se o WhatsApp falhar, a cobrança já existe e é
+    válida, e quem chamou precisa poder dizer isso em vez de parecer que nada
+    aconteceu.
+    """
+    from apps.whatsapp.exceptions import EvolutionApiError
+
+    if charge_type == ChargeType.INITIAL:
+        charge = project.charges.filter(charge_type=ChargeType.INITIAL).exclude(status=ChargeStatus.CANCELLED).first()
+        if charge is None:
+            charge = create_initial_charge(project, actor)
+    elif charge_type == ChargeType.FINAL:
+        charge = project.charges.filter(charge_type=ChargeType.FINAL).exclude(status=ChargeStatus.CANCELLED).first()
+        if charge is None:
+            charge = create_final_charge(project, actor)
+    else:
+        raise DomainError("Tipo de cobrança inválido pra este fluxo.")
+
+    if charge.status not in (ChargeStatus.PENDING, ChargeStatus.PROCESSING):
+        raise DomainError("Esta cobrança já foi paga ou cancelada — não há o que enviar.")
+
+    try:
+        send_charge_whatsapp(charge)
+    except (DomainError, EvolutionApiError) as exc:
+        return charge, str(exc)
+    return charge, None
+
+
 def cancel_charge(charge: Charge, actor) -> Charge:
     if charge.status != ChargeStatus.PENDING:
         raise DomainError("Só uma cobrança pendente pode ser cancelada.")
@@ -447,7 +480,7 @@ def confirm_payment(
             metadata={"charge_id": str(charge.id)},
         )
 
-        notifications_services.notify(
+        aviso = notifications_services.notify(
             channel=NotificationChannel.WHATSAPP, recipient=charge.customer.phone, template="payment.received",
             context={
                 "customer_name": charge.customer.legal_name,
@@ -456,12 +489,23 @@ def confirm_payment(
                 "receipt_url": url_do_comprovante(payment),
             },
         )
+        if aviso is not None:
+            # O comprovante sai JÁ, na confirmação — o cliente acabou de pagar e
+            # não deve esperar a próxima rodada do cron. `on_commit` garante que
+            # o envio só dispara depois de a transação commitar (pagamento
+            # gravado); se o WhatsApp falhar, a notificação fica PENDING/FAILED
+            # e o `dispatch_notifications` reprocessa depois.
+            transaction.on_commit(lambda: notifications_services.dispatch_now(aviso))
 
         if charge.project_id:
             if charge.charge_type == ChargeType.INITIAL:
                 project_services.confirm_initial_payment(charge.project, actor)
             elif charge.charge_type == ChargeType.FINAL:
                 project_services.confirm_final_payment(charge.project, actor)
+                # Saldo (70%) pago: o projeto já vai direto pra "Entregue" — não
+                # fica parado em "pagamento final confirmado" esperando alguém
+                # marcar a entrega na mão. O `delivered_at` é gravado aqui mesmo.
+                project_services.mark_delivered(charge.project, actor)
 
             _generate_commission(payment, actor)
 

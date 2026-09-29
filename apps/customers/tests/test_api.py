@@ -4,6 +4,7 @@ from rest_framework.test import APITestCase
 from apps.core.choices import PaymentMethod
 from apps.customers.models import BillingType, Customer, CustomerContact, CustomerKind
 from apps.finance.models import SubscriptionStatus
+from apps.projects.models import Project
 from apps.users.models import Role, User
 
 
@@ -256,3 +257,65 @@ class CustomerUpdateTests(APITestCase):
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
         self.cliente.refresh_from_db()
         self.assertEqual(self.cliente.document, "11144477735")
+
+    def test_editar_tipo_de_projeto_cria_projeto_com_valor_ja_existente(self):
+        """Definir o tipo de projeto na edição, sem reenviar o valor, cria o
+        Projeto usando as cobranças 30/70 que já existem.
+
+        Achado real: cadastrar o cliente com valor mas sem tipo de projeto (o
+        valor vira as cobranças 30/70), e só depois escolher o tipo na edição,
+        não gerava Projeto nenhum — o frontend não reenvia o valor na edição.
+        """
+        resposta = self.client.post(
+            "/api/v1/customers/",
+            {
+                "kind": CustomerKind.INDIVIDUAL,
+                "legal_name": "Cliente sem tipo ainda",
+                "document": "52998224725",
+                "billing_type": BillingType.FIXED,
+                "fixed_total_amount": "100.00",
+            },
+            format="json",
+        )
+        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
+        cliente_id = resposta.data["id"]
+        self.assertFalse(Project.objects.filter(customer_id=cliente_id).exists())
+
+        resposta = self.client.patch(
+            f"/api/v1/customers/{cliente_id}/", {"project_type": "SYSTEM"}, format="json"
+        )
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+
+        projetos = Project.objects.filter(customer_id=cliente_id)
+        self.assertEqual(projetos.count(), 1)
+        self.assertEqual(projetos[0].project_type, "SYSTEM")
+        self.assertEqual(str(projetos[0].amount), "100.00")
+
+    def test_editar_tipo_de_projeto_em_recorrente_usa_valor_da_assinatura(self):
+        """Mesmo caminho, pra cliente recorrente: a edição define o tipo de
+        projeto sem reenviar valor, e o Projeto nasce com o valor da assinatura."""
+        resposta = self.client.post(
+            "/api/v1/customers/",
+            {
+                "kind": CustomerKind.INDIVIDUAL,
+                "legal_name": "Recorrente sem tipo",
+                "document": "52998224725",
+                "billing_type": BillingType.RECURRING,
+                "recurring_amount": "250.00",
+                "recurring_due_date": "2026-10-10",
+            },
+            format="json",
+        )
+        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
+        cliente_id = resposta.data["id"]
+        self.assertFalse(Project.objects.filter(customer_id=cliente_id).exists())
+
+        resposta = self.client.patch(
+            f"/api/v1/customers/{cliente_id}/", {"project_type": "WEBSITE"}, format="json"
+        )
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+
+        projetos = Project.objects.filter(customer_id=cliente_id)
+        self.assertEqual(projetos.count(), 1)
+        self.assertEqual(projetos[0].project_type, "WEBSITE")
+        self.assertEqual(str(projetos[0].amount), "250.00")

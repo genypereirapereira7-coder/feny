@@ -118,6 +118,51 @@ class CreateFinalChargeTests(FinanceServicesTestCase):
             services.create_final_charge(projeto, self.financeiro)
 
 
+class SendProjectChargeTests(FinanceServicesTestCase):
+    """O botão da tela do projeto — cria (se preciso) e envia a cobrança."""
+
+    def test_cria_e_envia_cobranca_do_sinal(self):
+        projeto = self._criar_projeto()
+
+        with patch("apps.finance.services.send_charge_whatsapp") as mock_enviar:
+            charge, erro = services.send_project_charge(projeto, self.financeiro, charge_type=ChargeType.INITIAL)
+
+        self.assertIsNone(erro)
+        self.assertEqual(charge.charge_type, ChargeType.INITIAL)
+        self.assertEqual(charge.amount, Decimal("3000.00"))
+        mock_enviar.assert_called_once_with(charge)
+
+        projeto.refresh_from_db()
+        self.assertEqual(projeto.status, ProjectStatus.AWAITING_INITIAL_PAYMENT)
+
+    def test_reenvia_cobranca_existente_sem_duplicar(self):
+        projeto = self._criar_projeto()
+        services.create_initial_charge(projeto, self.financeiro)
+
+        with patch("apps.finance.services.send_charge_whatsapp") as mock_enviar:
+            charge, erro = services.send_project_charge(projeto, self.financeiro, charge_type=ChargeType.INITIAL)
+
+        self.assertIsNone(erro)
+        self.assertEqual(Charge.objects.filter(project=projeto, charge_type=ChargeType.INITIAL).count(), 1)
+        mock_enviar.assert_called_once_with(charge)
+
+    def test_cria_e_envia_cobranca_do_saldo(self):
+        projeto = self._criar_projeto(status=ProjectStatus.ACCEPTED)
+        Charge.objects.create(
+            project=projeto, customer=self.cliente, charge_type=ChargeType.INITIAL,
+            percentage=Decimal("30.00"), amount=Decimal("3000.00"), due_date="2026-01-01",
+            payment_method=PaymentMethod.BOLETO, status=ChargeStatus.PENDING,
+        )
+
+        with patch("apps.finance.services.send_charge_whatsapp") as mock_enviar:
+            charge, erro = services.send_project_charge(projeto, self.financeiro, charge_type=ChargeType.FINAL)
+
+        self.assertIsNone(erro)
+        self.assertEqual(charge.charge_type, ChargeType.FINAL)
+        self.assertEqual(charge.amount, Decimal("7000.00"))
+        mock_enviar.assert_called_once_with(charge)
+
+
 class ConfirmPaymentTests(FinanceServicesTestCase):
     def _cobranca_inicial_pendente(self) -> Charge:
         projeto = self._criar_projeto()
@@ -187,6 +232,21 @@ class ConfirmPaymentTests(FinanceServicesTestCase):
         # Formato brasileiro, que é como o cliente lê no WhatsApp.
         self.assertEqual(notification.context["payment_amount"], "R$ 3.000,00")
         self.assertIn("/comprovante/", notification.context["receipt_url"])
+
+    @patch("apps.whatsapp.service.send")
+    def test_confirmacao_envia_comprovante_imediatamente(self, mock_send):
+        """O comprovante sai na hora da confirmação, não na próxima rodada do cron."""
+        cobranca = self._cobranca_inicial_pendente()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            services.confirm_payment(
+                cobranca, self.financeiro, external_id="mp-123",
+                amount=Decimal("3000.00"), method="PIX",
+            )
+
+        notification = Notification.objects.get(template="payment.received")
+        self.assertEqual(notification.status, NotificationStatus.SENT)
+        mock_send.assert_called_once_with(notification)
 
     def test_sem_telefone_cadastrado_nao_cria_notification(self):
         self.cliente.phone = ""

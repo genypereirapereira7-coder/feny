@@ -137,10 +137,26 @@ export interface Project {
   responsible: string
   amount: string
   status: ProjectStatus
+  billing_type: BillingType
+  approval_url: string
   expected_delivery_at: string | null
   delivered_at: string | null
   created_at: string
   updated_at: string
+}
+
+// --- railway (apps/railway) — listagem de hospedagem ---
+
+export interface RailwayService {
+  id: string
+  name: string
+  urls: string[]
+}
+
+export interface RailwayProject {
+  id: string
+  name: string
+  services: RailwayService[]
 }
 
 // --- finance (apps/finance) ---

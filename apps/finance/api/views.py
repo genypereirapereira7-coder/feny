@@ -13,6 +13,7 @@ from apps.finance.api.serializers import (
     ExpenseSerializer,
     PaymentSerializer,
     RevenueSerializer,
+    SendProjectChargeSerializer,
     SubscriptionSerializer,
     RecurringExpenseSerializer,
 )
@@ -51,6 +52,29 @@ class ChargeViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.G
             if valor:
                 qs = qs.filter(**{campo if campo == "status" else f"{campo}_id": valor})
         return qs
+
+    @action(detail=False, methods=["post"], url_path="send-project-charge")
+    def send_project_charge(self, request):
+        """Botão da tela do projeto: cria (se preciso) e dispara no WhatsApp a
+        cobrança do sinal (30%) ou do saldo (70%). Idempotente — não duplica."""
+        entrada = SendProjectChargeSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        try:
+            charge, erro_envio = services.send_project_charge(actor=request.user, **entrada.validated_data)
+        except DomainError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        if erro_envio:
+            # A cobrança existe; só o envio falhou. Dizer isso evita o usuário
+            # clicar de novo achando que nada aconteceu e gerar duplicata.
+            return Response(
+                {"detail": f"Cobrança gerada, mas não foi enviada no WhatsApp: {erro_envio}",
+                 "charge": ChargeSerializer(charge).data},
+                status=200,
+            )
+        return Response(
+            {"detail": "Cobrança enviada no WhatsApp.", "charge": ChargeSerializer(charge).data},
+            status=200,
+        )
 
     @action(detail=False, methods=["post"], url_path="create-initial")
     def create_initial(self, request):

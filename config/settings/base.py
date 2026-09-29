@@ -90,6 +90,7 @@ INSTALLED_APPS = [
     "apps.mercadopago",
     "apps.notifications",
     "apps.whatsapp",
+    "apps.railway",
     "apps.dashboard",
     "apps.reports",
 ]
@@ -273,6 +274,11 @@ WHATSAPP_IA_WEBHOOK_TOKEN = env("WHATSAPP_IA_WEBHOOK_TOKEN", default="")
 EVOLUTION_API_BASE_URL = env("EVOLUTION_API_BASE_URL", default="")
 EVOLUTION_API_KEY = env("EVOLUTION_API_KEY", default="")
 EVOLUTION_API_INSTANCE = env("EVOLUTION_API_INSTANCE", default="")
+
+# API pública da Railway — usada pra listar os serviços hospedados (e a URL de
+# produção de cada um) na tela de projetos. Sem token, a listagem simplesmente
+# fica vazia (a integração é opcional), nunca derruba nada.
+RAILWAY_API_TOKEN = env("RAILWAY_API_TOKEN", default="")
 
 # Logging estruturado — texto simples com timestamp/nível/módulo em produção
 # também, não só em dev. JSON entra quando um agregador de logs precisar dele

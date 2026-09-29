@@ -34,6 +34,18 @@ def notify(*, channel: str, recipient: str, template: str, context: dict | None 
     )
 
 
+def dispatch_now(notification: Notification) -> bool:
+    """Envia UMA notificação imediatamente, sem esperar o cron.
+
+    Existe pra avisos que não podem esperar a próxima rodada do
+    `dispatch_notifications` — o comprovante na confirmação do pagamento é o
+    caso: o cliente acabou de pagar e deve receber o recibo já, não minutos
+    depois. Reaproveita `_enviar_uma`, então o comportamento de falha é o
+    mesmo: não estoura, marca `FAILED` e deixa o cron reprocessar depois.
+    """
+    return _enviar_uma(notification)
+
+
 def dispatch_pending(limit: int = 100) -> dict:
     """Roda pelo `manage.py dispatch_notifications`. Reprocessa `PENDING` e
     `FAILED` com menos de `_MAX_TENTATIVAS` — o diagrama do §11 é explícito

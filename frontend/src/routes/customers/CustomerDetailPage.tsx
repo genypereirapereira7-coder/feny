@@ -187,6 +187,9 @@ function EditarClienteModal({ cliente, onClose }: { cliente: Customer; onClose: 
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer", cliente.id] })
       queryClient.invalidateQueries({ queryKey: ["customers"] })
+      // Editar pode definir o tipo do projeto e criar o Projeto na hora —
+      // derruba o cache da lista pra ele aparecer na aba Projetos.
+      queryClient.invalidateQueries({ queryKey: ["projects"] })
       toast.success("Cliente atualizado.")
       onClose()
     },

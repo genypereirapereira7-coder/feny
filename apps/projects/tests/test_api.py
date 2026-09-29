@@ -2,7 +2,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.core.choices import PaymentMethod, ProjectType
-from apps.customers.models import Customer, CustomerKind
+from apps.customers.models import BillingType, Customer, CustomerKind
 from apps.projects.models import Project, ProjectStatus
 from apps.quotations.models import Quotation, QuotationStatus
 from apps.users.models import Role, User
@@ -39,6 +39,15 @@ class ProjectCreateTests(ProjectApiTestCase):
         self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
         self.assertEqual(resposta.data["status"], ProjectStatus.APPROVED)
         self.assertEqual(resposta.data["amount"], "10000.00")
+
+    def test_resposta_expõe_billing_type_do_cliente(self):
+        """O frontend usa `billing_type` pra decidir se desenha o fluxo 30/70
+        ou só os andamentos (cliente recorrente)."""
+        self.client.force_authenticate(self.gerente)
+        resposta = self.client.post("/api/v1/projects/", self.payload)
+
+        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resposta.data["billing_type"], BillingType.FIXED)
 
     def test_vendedor_nao_gera_projeto(self):
         self.client.force_authenticate(self.vendedor)
@@ -245,3 +254,22 @@ class ProjectFilterTests(ProjectApiTestCase):
 
         resposta = self.client.get(f"/api/v1/projects/?responsible={self.outro_dev.id}")
         self.assertEqual(len(resposta.data["results"]), 0)
+
+
+class ApprovalPublicPageTests(ProjectApiTestCase):
+    """O cliente aprova pelo link público `/aprovacao/<token>/`."""
+
+    def test_cliente_aprova_pelo_link(self):
+        self.client.force_authenticate(self.gerente)
+        criado = self.client.post("/api/v1/projects/", self.payload).data
+        Project.objects.filter(id=criado["id"]).update(status=ProjectStatus.AWAITING_CLIENT_ACCEPTANCE)
+        token = Project.objects.get(id=criado["id"]).approval_token
+
+        resposta = self.client.get(f"/aprovacao/{token}/")
+        self.assertEqual(resposta.status_code, 200)
+
+        resposta = self.client.post(f"/aprovacao/{token}/aprovar/")
+        self.assertEqual(resposta.status_code, 302)
+
+        projeto = Project.objects.get(id=criado["id"])
+        self.assertEqual(projeto.status, ProjectStatus.ACCEPTED)

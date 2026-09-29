@@ -1,3 +1,4 @@
+import secrets
 from decimal import Decimal
 
 from django.conf import settings
@@ -29,6 +30,12 @@ class ProjectStatus(models.TextChoices):
     FINAL_PAYMENT_CONFIRMED = "FINAL_PAYMENT_CONFIRMED", "Pagamento final confirmado"
     DELIVERED = "DELIVERED", "Entregue"
     MAINTENANCE = "MAINTENANCE", "Manutenção"
+
+
+def gerar_token() -> str:
+    """Token do link de aprovação — a única credencial de quem aprova, então
+    precisa ser longo o bastante pra não ser adivinhado (256 bits)."""
+    return secrets.token_urlsafe(32)
 
 
 class Project(BaseModel):
@@ -66,6 +73,12 @@ class Project(BaseModel):
     )
     expected_delivery_at = models.DateField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
+
+    # --- aceite do cliente por link público ---
+    # O link `/aprovacao/<token>/` é a única credencial de quem aprova, então o
+    # token é longo o bastante pra não ser adivinhado (mesma regra do contrato).
+    approval_token = models.CharField(max_length=64, unique=True, default=gerar_token, editable=False)
+    approval_sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "projects_project"
