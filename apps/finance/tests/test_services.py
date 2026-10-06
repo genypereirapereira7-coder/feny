@@ -824,3 +824,157 @@ class FormatacaoDoValorNaMensagemTests(FinanceServicesTestCase):
         cobranca = self._cobranca_inicial(amount="240.00")
 
         self.assertIn("R$ 240,00", services.montar_mensagem_da_cobranca(cobranca))
+
+
+class RotinaDiariaTests(TestCase):
+    """A rotina roda sozinha, de madrugada, sem ninguém olhando.
+
+    Antes eram cinco comandos ligados por `&&` no cron: um falhava e os
+    seguintes eram pulados em silêncio — foi assim que a mensalidade de um
+    cliente deixou de ser gerada por dias sem ninguém notar.
+    """
+
+    def _rodar(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        saida, erro = StringIO(), StringIO()
+        try:
+            call_command("rotina_diaria", stdout=saida, stderr=erro)
+            codigo = 0
+        except SystemExit as exc:
+            codigo = exc.code
+        return codigo, saida.getvalue(), erro.getvalue()
+
+    def test_roda_as_cinco_etapas(self):
+        codigo, saida, _ = self._rodar()
+
+        self.assertEqual(codigo, 0)
+        for etapa in ("Conferir pagamentos", "Despesas fixas", "Gerar mensalidades",
+                      "Lembretes de cobrança", "Disparar avisos"):
+            self.assertIn(etapa, saida)
+
+    def test_uma_etapa_quebrada_nao_impede_as_outras(self):
+        """O ponto da correção: com `&&`, gerar mensalidade e mandar lembrete
+        eram pulados quando a etapa anterior falhava."""
+        with patch("apps.finance.services.generate_recurring_expenses", side_effect=RuntimeError("banco fora")):
+            codigo, saida, erro = self._rodar()
+
+        self.assertIn("[FALHOU] Despesas fixas", erro)
+        # As etapas seguintes rodaram assim mesmo.
+        self.assertIn("[ok] Gerar mensalidades", saida)
+        self.assertIn("[ok] Lembretes de cobrança", saida)
+        self.assertIn("[ok] Disparar avisos", saida)
+
+    def test_falha_faz_a_execucao_terminar_com_erro(self):
+        """Sem isto, o Railway marcaria a rodada como bem-sucedida e a falha
+        continuaria invisível — que é o problema original."""
+        with patch("apps.finance.services.enviar_lembretes", side_effect=RuntimeError("x")):
+            codigo, _, erro = self._rodar()
+
+        self.assertEqual(codigo, 1)
+        self.assertIn("1 etapa(s) falharam", erro)
+
+    def test_o_traceback_vai_pro_log(self):
+        with patch("apps.finance.services.reconciliar_pagamentos", side_effect=RuntimeError("estourou aqui")):
+            _, _, erro = self._rodar()
+
+        self.assertIn("estourou aqui", erro)
+        self.assertIn("Traceback", erro)
+
+
+class PagouParaDeCobrarTests(FinanceServicesTestCase):
+    """Pagou, acabou. Nenhuma mensagem depois disso.
+
+    É a garantia mais importante da régua: cobrar quem já pagou é o erro que
+    destrói confiança mais rápido num sistema de cobrança — pior do que não
+    cobrar ninguém.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.cliente.phone = "69992264398"
+        self.cliente.save(update_fields=["phone"])
+        self.assinatura = services.create_subscription(
+            self.cliente, self.financeiro, service_description="Manutenção",
+            amount=Decimal("30.00"), start_date=date(2026, 10, 5),
+        )
+        self.cobranca = Charge.objects.create(
+            customer=self.cliente, recurring_subscription=self.assinatura,
+            charge_type=ChargeType.RECURRING, amount=Decimal("30.00"),
+            due_date=date(2026, 10, 5), payment_method=PaymentMethod.PIX,
+            status=ChargeStatus.PENDING, payment_link="https://mp.com/x",
+        )
+
+    def _lembretes(self):
+        from apps.notifications.models import Notification
+
+        return list(
+            Notification.objects.filter(template__startswith="lembrete.")
+            .order_by("created_at").values_list("template", flat=True)
+        )
+
+    def _pagar(self):
+        services.confirm_payment(
+            self.cobranca, self.financeiro, external_id="mp-pagou",
+            amount=Decimal("30.00"), method="pix",
+        )
+
+    def test_depois_de_pagar_nenhum_lembrete_sai(self):
+        services.enviar_lembretes(hoje=date(2026, 10, 2))   # 3 dias antes
+        self.assertEqual(self._lembretes(), ["lembrete.antes"])
+
+        self._pagar()
+
+        # O resto da régua inteira não pode mais disparar.
+        for dia in (5, 8, 12, 20):
+            services.enviar_lembretes(hoje=date(2026, 10, dia))
+
+        self.assertEqual(self._lembretes(), ["lembrete.antes"])
+
+    def test_pagar_no_proprio_dia_do_lembrete_cancela_o_lembrete(self):
+        """Pagou de manhã, a rotina roda de tarde: não manda "vence hoje"."""
+        self._pagar()
+
+        services.enviar_lembretes(hoje=date(2026, 10, 5))
+
+        self.assertEqual(self._lembretes(), [])
+
+    def test_se_nao_pagar_a_regua_de_atraso_continua(self):
+        """O outro lado: não pagou, continua cobrando normalmente."""
+        for dia in (2, 5, 8, 12, 20):
+            services.enviar_lembretes(hoje=date(2026, 10, dia))
+
+        self.assertEqual(self._lembretes(), [
+            "lembrete.antes", "lembrete.no_dia",
+            "lembrete.atraso_3", "lembrete.atraso_7", "lembrete.atraso_15",
+        ])
+
+    def test_cobranca_cancelada_tambem_para_de_cobrar(self):
+        services.cancel_charge(self.cobranca, self.financeiro)
+
+        services.enviar_lembretes(hoje=date(2026, 10, 8))
+
+        self.assertEqual(self._lembretes(), [])
+
+    @patch("apps.mercadopago.client.search_payments")
+    def test_na_rotina_diaria_conferir_pagamento_impede_o_lembrete_do_mesmo_dia(self, buscar):
+        """A ordem das etapas é o que garante isto: a rotina confere o
+        pagamento ANTES de mandar lembrete. Sem essa ordem, o cliente que
+        pagou ontem receberia cobrança de atraso hoje de manhã."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        buscar.return_value = [{
+            "id": 123456, "status": "approved", "transaction_amount": 30.0,
+            "payment_method_id": "pix", "date_approved": "2026-10-05T10:00:00.000-03:00",
+            "external_reference": str(self.cobranca.id),
+        }]
+
+        call_command("rotina_diaria", stdout=StringIO(), stderr=StringIO())
+
+        self.cobranca.refresh_from_db()
+        self.assertEqual(self.cobranca.status, ChargeStatus.PAID)
+        self.assertEqual(self._lembretes(), [])

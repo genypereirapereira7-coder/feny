@@ -1,12 +1,12 @@
 {
   "$schema": "https://railway.app/railway.schema.json",
-  "_leia_antes_de_editar": "ATENÇÃO: o Railway NÃO lê este arquivo hoje (railwayConfigFile do serviço cobranca-diaria está null). A configuração que vale está gravada direto no serviço. Editar este arquivo sozinho NÃO muda nada em produção — foi assim que a conferência de pagamentos ficou de fora do cron mesmo estando aqui. Pra alterar de verdade, use serviceInstanceUpdate (serviceId da7d536c-4225-4d14-93d1-5ab80b7e5926) e atualize este arquivo junto, pra os dois continuarem batendo.",
+  "_leia_antes_de_editar": "ATENÇÃO: o Railway NÃO lê este arquivo (railwayConfigFile do serviço cobranca-diaria está null). A configuração que vale está gravada direto no serviço, via serviceInstanceUpdate (serviceId da7d536c-4225-4d14-93d1-5ab80b7e5926). Edite os dois juntos.",
   "build": {
     "builder": "DOCKERFILE",
     "dockerfilePath": "Dockerfile"
   },
   "deploy": {
-    "startCommand": "python manage.py conferir_pagamentos && python manage.py gerar_despesas_fixas && python manage.py generate_recurring_charges && python manage.py enviar_lembretes && python manage.py dispatch_notifications",
+    "startCommand": "python manage.py rotina_diaria",
     "cronSchedule": "0 13 * * *",
     "restartPolicyType": "NEVER"
   }
