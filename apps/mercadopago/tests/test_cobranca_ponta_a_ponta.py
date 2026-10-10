@@ -244,7 +244,7 @@ class PagamentoPeloLinkDeCheckoutTests(TestCase):
     def test_acha_o_pagamento_pelo_pedido_quando_a_busca_direta_nao_acha(self):
         """A busca por referência volta vazia (é o que acontece de verdade com
         pagamento de link) e mesmo assim a cobrança precisa virar paga."""
-        pedido = {"payments": [{"id": 179446336237, "status": "approved"}]}
+        pedido = {"preference_id": self.saldo.external_id, "payments": [{"id": 179446336237, "status": "approved"}]}
         with (
             patch("apps.mercadopago.client.search_payments", return_value=[]),
             patch("apps.mercadopago.client.search_merchant_orders", return_value=[pedido]) as buscar_pedido,
@@ -272,7 +272,7 @@ class PagamentoPeloLinkDeCheckoutTests(TestCase):
 
     def test_tentativa_recusada_no_mesmo_link_nao_marca_como_pago(self):
         """O pedido lista todas as tentativas, inclusive as que falharam."""
-        pedido = {"payments": [{"id": 1, "status": "rejected"}]}
+        pedido = {"preference_id": self.saldo.external_id, "payments": [{"id": 1, "status": "rejected"}]}
         with (
             patch("apps.mercadopago.client.search_payments", return_value=[]),
             patch("apps.mercadopago.client.search_merchant_orders", return_value=[pedido]),
@@ -283,6 +283,27 @@ class PagamentoPeloLinkDeCheckoutTests(TestCase):
 
         self.saldo.refresh_from_db()
         self.assertEqual(self.saldo.status, ChargeStatus.PENDING)
+
+    def test_pedido_de_outra_preferencia_nao_marca_como_pago(self):
+        """Um pedido de OUTRA cobrança (mesmo cliente, outro mês) não pode
+        contaminar esta: se a busca de pedidos devolver uma preferência que não
+        é a guardada, o pagamento aprovado que vem junto é de outra cobrança —
+        e confirmar esta faria o comprovante sair antes de o cliente pagar."""
+        pedido_de_outra = {
+            "preference_id": "1366441898-outra-preferencia-que-nao-e-esta",
+            "payments": [{"id": 179446336237, "status": "approved"}],
+        }
+        with (
+            patch("apps.mercadopago.client.search_payments", return_value=[]),
+            patch("apps.mercadopago.client.search_merchant_orders", return_value=[pedido_de_outra]),
+            patch("apps.mercadopago.client.get_payment",
+                  return_value=pagamento_real(self.saldo)),
+        ):
+            finance_services.reconciliar_pagamentos()
+
+        self.saldo.refresh_from_db()
+        self.assertEqual(self.saldo.status, ChargeStatus.PENDING)
+        self.assertFalse(Payment.objects.filter(charge=self.saldo).exists())
 
     def test_recusa_do_mercado_pago_aparece_em_vez_de_virar_silencio(self):
         """Antes, falha de consulta chegava na tela como "nenhum pagamento

@@ -121,12 +121,20 @@ def pagamentos_da_cobranca(charge) -> list[dict]:
     if not preferencia or preferencia.isdigit():
         return encontrados
 
-    ids = [
-        str(pagamento["id"])
-        for pedido in client.search_merchant_orders(preferencia)
-        for pagamento in pedido.get("payments", [])
-        if pagamento.get("id")
-    ]
+    ids = []
+    for pedido in client.search_merchant_orders(preferencia):
+        # A busca por `preference_id` deveria devolver só pedidos desta
+        # preferência, mas não há garantia: um pedido de OUTRA cobrança (mesmo
+        # cliente, outro mês) pode vir junto, e ele carrega o pagamento aprovado
+        # daquela outra cobrança. Sem este filtro, a conferência marcaria esta
+        # cobrança como paga com dinheiro que não é dela — e o comprovante sairia
+        # antes de o cliente pagar esta. Só aceita o pedido cujo `preference_id`
+        # bate com o `external_id` guardado.
+        if (pedido.get("preference_id") or "").strip() != preferencia:
+            continue
+        for pagamento in pedido.get("payments", []):
+            if pagamento.get("id"):
+                ids.append(str(pagamento["id"]))
     # O resumo dentro do pedido é enxuto demais (sem `date_approved`), então
     # busca o pagamento inteiro — é dele que sai valor, meio e data.
     return encontrados + [client.get_payment(pid) for pid in ids]
