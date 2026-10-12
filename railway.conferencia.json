@@ -1,0 +1,13 @@
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "_leia_antes_de_editar": "Conferência rápida de pagamentos + disparo de avisos (inclusive o comprovante). Roda num serviço de cron SEPARADO do `cobranca-diaria` (que roda `rotina_diaria` 1x/dia). É a rede de segurança pro webhook do Mercado Pago, que não é garantido — sem isto, o comprovante de um pagamento que o webhook não avisou só sairia na rodada diária (até 24h depois). A frequência recomendada é a cada 10 minutos; ajuste no painel da Railway conforme a necessidade.",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "Dockerfile"
+  },
+  "deploy": {
+    "startCommand": "python manage.py conferir_e_disparar",
+    "cronSchedule": "*/10 * * * *",
+    "restartPolicyType": "NEVER"
+  }
+}

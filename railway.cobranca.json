@@ -1,6 +1,6 @@
 {
   "$schema": "https://railway.app/railway.schema.json",
-  "_leia_antes_de_editar": "ATENÇÃO: o Railway NÃO lê este arquivo (railwayConfigFile do serviço cobranca-diaria está null). A configuração que vale está gravada direto no serviço, via serviceInstanceUpdate (serviceId da7d536c-4225-4d14-93d1-5ab80b7e5926). Edite os dois juntos.",
+  "_leia_antes_de_editar": "ATENÇÃO: o Railway NÃO lê este arquivo (railwayConfigFile do serviço cobranca-diaria está null). A configuração que vale está gravada direto no serviço, via serviceInstanceUpdate (serviceId da7d536c-4225-4d14-93d1-5ab80b7e5926). Edite os dois juntos. Este serviço roda a rotina DIÁRIA (gera mensalidade, lembrete, despesa fixa). A conferência RÁPIDA de pagamentos fica em `railway.conferencia.json` (comando `conferir_e_disparar`), num serviço de cron separado que roda a cada poucos minutos.",
   "build": {
     "builder": "DOCKERFILE",
     "dockerfilePath": "Dockerfile"
