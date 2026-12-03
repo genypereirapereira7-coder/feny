@@ -122,7 +122,10 @@ def pagamentos_da_cobranca(charge) -> list[dict]:
         return encontrados
 
     ids = []
-    for pedido in client.search_merchant_orders(preferencia):
+    # `or []` é defesa extra: mesmo que a camada HTTP devolva `None` (resposta
+    # vazia do Mercado Pago), a conferência não pode estourar — sem pagamento
+    # novo, segue em frente com o que `search_payments` já encontrou.
+    for pedido in client.search_merchant_orders(preferencia) or []:
         # A busca por `preference_id` deveria devolver só pedidos desta
         # preferência, mas não há garantia: um pedido de OUTRA cobrança (mesmo
         # cliente, outro mês) pode vir junto, e ele carrega o pagamento aprovado

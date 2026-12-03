@@ -49,3 +49,25 @@ class GetPaymentTests(TestCase):
         self.assertEqual(resultado["status"], "approved")
         mock_get.assert_called_once()
         self.assertIn("https://mp.teste/v1/payments/123", mock_get.call_args[0][0])
+
+
+@override_settings(MERCADOPAGO_ACCESS_TOKEN="token-de-teste", MERCADOPAGO_BASE_URL="https://mp.teste")
+class BuscasDevolvemSempreListaTests(TestCase):
+    """As buscas devolvem lista mesmo quando o Mercado Pago responde corpo
+    vazio (`null`) ou sem a chave esperada — o bug que quebrava a conferência
+    com `TypeError: 'NoneType' object is not iterable`."""
+
+    @patch("apps.mercadopago.client.requests.get")
+    def test_search_payments_com_corpo_nulo_devolve_lista_vazia(self, mock_get):
+        mock_get.return_value = Mock(ok=True, json=lambda: None)
+        self.assertEqual(client.search_payments("ref-1"), [])
+
+    @patch("apps.mercadopago.client.requests.get")
+    def test_search_merchant_orders_com_elements_nulo_devolve_lista_vazia(self, mock_get):
+        mock_get.return_value = Mock(ok=True, json=lambda: {"elements": None})
+        self.assertEqual(client.search_merchant_orders("pref-1"), [])
+
+    @patch("apps.mercadopago.client.requests.get")
+    def test_search_merchant_orders_sem_chave_elements_devolve_lista_vazia(self, mock_get):
+        mock_get.return_value = Mock(ok=True, json=lambda: {"outra_chave": []})
+        self.assertEqual(client.search_merchant_orders("pref-1"), [])

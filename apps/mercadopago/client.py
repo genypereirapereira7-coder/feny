@@ -106,7 +106,10 @@ def search_payments(external_reference: str) -> list[dict]:
 
     if not resposta.ok:
         raise MercadoPagoError(f"Mercado Pago recusou a busca: {resposta.status_code} {resposta.text}")
-    return resposta.json().get("results", [])
+    # Corpo pode vir vazio (`null`) ou sem a chave `results`; a camada de cima
+    # espera SEMPRE uma lista, então devolve `[]` em vez de `None`/chave ausente.
+    dados = resposta.json() or {}
+    return dados.get("results") or []
 
 
 def search_merchant_orders(preference_id: str) -> list[dict]:
@@ -134,7 +137,11 @@ def search_merchant_orders(preference_id: str) -> list[dict]:
         raise MercadoPagoError(
             f"Mercado Pago recusou a busca de pedidos: {resposta.status_code} {resposta.text}"
         )
-    return resposta.json().get("elements", [])
+    # Mesmo cuidado de `search_payments`: `elements` pode vir `null` ou ausente,
+    # e a camada de cima faz `for pedido in ...` — `None` aqui quebrava a
+    # conferência de pagamentos com `TypeError: 'NoneType' object is not iterable`.
+    dados = resposta.json() or {}
+    return dados.get("elements") or []
 
 
 def get_payment(payment_id: str) -> dict:
