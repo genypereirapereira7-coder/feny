@@ -1,7 +1,7 @@
 # Versões travadas nas que foram testadas — não faixas soltas. Pra atualizar,
 # suba uma de cada vez e rode a suíte de testes antes de travar a nova versão.
 
-Django==5.2.17
+Django==6.1.1
 djangorestframework==3.17.2
 djangorestframework-simplejwt==5.5.1
 django-environ==0.11.2
